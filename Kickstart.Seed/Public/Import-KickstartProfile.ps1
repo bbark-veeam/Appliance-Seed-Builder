@@ -1,0 +1,96 @@
+function Import-KickstartProfile {
+    <#
+    .SYNOPSIS
+        Reads and validates a fleet profile (shared settings for every appliance in a run).
+    .DESCRIPTION
+        Unknown keys are refused at every level, as the appliance refuses unknown answer-file keys.
+        Throws with every problem found; returns a normalized profile object.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $full = Resolve-KsPath $Path 'Profile path'
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Profile not found: $full" }
+    try { $raw = Get-Content -LiteralPath $full -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { throw "Profile $full is not valid JSON: $($_.Exception.Message)" }
+    return (ConvertTo-KsProfile -Raw $raw -Source $full)
+}
+
+function ConvertTo-KsProfile {
+    param($Raw, [string]$Source = '(profile)')
+    $e = New-Object System.Collections.Generic.List[string]
+    Assert-KsKeys $Raw @('schemaVersion', 'name', 'product', 'role', 'iscsi', 'singleDisk', 'network', 'mac', 'ntp', 'veeamadmin', 'veeamso') 'profile' $e
+
+    if ($Raw.schemaVersion -ne 1) { $e.Add("profile.schemaVersion: must be 1") }
+    $name = [string]$Raw.name
+    if ($name -notmatch '^[A-Za-z0-9._-]{1,40}$') { $e.Add("profile.name: letters, digits, '.', '_' and '-' only (max 40)") }
+
+    $product = [string]$Raw.product
+    if ($product -eq 'vbr' -or $product -eq 'em') { $e.Add("profile.product: '$product' is not supported yet; this release generates VIA seeds") }
+    elseif ($product -ne 'via') { $e.Add("profile.product: must be 'via'") }
+
+    $role = [string]$Raw.role
+    if (@('vbproxy', 'veeam-lhr') -notcontains $role) { $e.Add("profile.role: must be 'vbproxy' or 'veeam-lhr'") }
+    $iscsi = Get-KsBool $Raw 'iscsi' $false 'profile' $e
+    if ($iscsi -and $role -ne 'vbproxy') { $e.Add("profile.iscsi: only valid with role 'vbproxy'") }
+    $singleDisk = Get-KsBool $Raw 'singleDisk' $false 'profile' $e
+
+    $net = $Raw.network
+    $netOut = $null
+    if ($null -eq $net) { $e.Add("profile.network: required") }
+    else {
+        Assert-KsKeys $net @('prefixLength', 'gateway', 'dns', 'dnsSuffix') 'profile.network' $e
+        $prefix = 0
+        if (-not [int]::TryParse([string]$net.prefixLength, [ref]$prefix) -or $prefix -lt 8 -or $prefix -gt 30) {
+            $e.Add("profile.network.prefixLength: must be 8-30")
+        }
+        $gw = [string]$net.gateway
+        if ($gw -and $null -eq (ConvertTo-KsIPv4 $gw)) { $e.Add("profile.network.gateway: '$gw' is not an IPv4 address") }
+        $dns = @($net.dns | Where-Object { $_ })
+        if ($dns.Count -eq 0) { $e.Add("profile.network.dns: at least one DNS server IP") }
+        foreach ($d in $dns) { if ($null -eq (ConvertTo-KsIPv4 ([string]$d))) { $e.Add("profile.network.dns: '$d' is not an IPv4 address") } }
+        $suffix = [string]$net.dnsSuffix
+        if ($suffix -and -not (Test-KsDnsName $suffix)) { $e.Add("profile.network.dnsSuffix: '$suffix' is not a DNS name") }
+        $netOut = [pscustomobject]@{ PrefixLength = $prefix; Gateway = $gw; Dns = [string[]]$dns; DnsSuffix = $suffix }
+    }
+
+    $macSource = 'manifest'
+    if ($null -ne $Raw.mac) {
+        Assert-KsKeys $Raw.mac @('source') 'profile.mac' $e
+        $macSource = [string]$Raw.mac.source
+        if (@('manifest', 'assign') -notcontains $macSource) { $e.Add("profile.mac.source: must be 'manifest' or 'assign'") }
+    }
+
+    $ntpOut = $null
+    if ($null -ne $Raw.ntp) {
+        Assert-KsKeys $Raw.ntp @('servers', 'runSync') 'profile.ntp' $e
+        $servers = @($Raw.ntp.servers | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+        if ($servers.Count -eq 0) { $e.Add("profile.ntp.servers: at least one server") }
+        foreach ($s in $servers) {
+            if ($null -eq (ConvertTo-KsIPv4 $s) -and -not (Test-KsDnsName $s)) { $e.Add("profile.ntp.servers: '$s' is not an IP address or DNS name") }
+        }
+        $ntpOut = [pscustomobject]@{ Servers = [string[]]$servers; RunSync = (Get-KsBool $Raw.ntp 'runSync' $true 'profile.ntp' $e) }
+    }
+
+    Assert-KsKeys $Raw.veeamadmin @('isMfaEnabled', 'isTempPassword') 'profile.veeamadmin' $e
+    $admin = [pscustomobject]@{
+        IsMfaEnabled   = Get-KsBool $Raw.veeamadmin 'isMfaEnabled' $false 'profile.veeamadmin' $e
+        IsTempPassword = Get-KsBool $Raw.veeamadmin 'isTempPassword' $false 'profile.veeamadmin' $e
+    }
+    Assert-KsKeys $Raw.veeamso @('isEnabled', 'isTempPassword') 'profile.veeamso' $e
+    $so = [pscustomobject]@{
+        IsEnabled      = Get-KsBool $Raw.veeamso 'isEnabled' $true 'profile.veeamso' $e
+        IsTempPassword = Get-KsBool $Raw.veeamso 'isTempPassword' $false 'profile.veeamso' $e
+    }
+    if ($role -eq 'veeam-lhr' -and -not $so.IsEnabled -and -not $admin.IsMfaEnabled) {
+        $e.Add("profile: a hardened repository with veeamso disabled requires veeamadmin.isMfaEnabled = true")
+    }
+
+    if ($e.Count -gt 0) { throw ("Profile $Source has {0} problem(s):`n  - {1}" -f $e.Count, ($e -join "`n  - ")) }
+
+    return [pscustomobject]@{
+        Name = $name; Product = $product; Role = $role; Iscsi = $iscsi; SingleDisk = $singleDisk
+        Network = $netOut; MacSource = $macSource; Ntp = $ntpOut; VeeamAdmin = $admin; VeeamSo = $so
+        Source = $Source
+    }
+}

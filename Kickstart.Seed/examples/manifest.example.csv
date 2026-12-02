@@ -1,0 +1,4 @@
+vm_name,hostname,ip,gateway,dns,mac
+site1-repo-01,repo-01,10.10.20.41,,,
+site1-repo-02,repo-02,10.10.20.42,,,
+site1-repo-03,repo-03,10.10.20.43/24,,,
