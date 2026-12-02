@@ -268,7 +268,19 @@ Describe 'output folders' {
         $f.Run | Should -BeLike '*20261202-*-lab'
         Test-Path $f.Seeds | Should -BeTrue
         Test-Path $f.Iso | Should -BeTrue
-        if (-not $IsWindows) { [System.IO.File]::GetUnixFileMode($f.Run) | Should -Be ([System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute') }
+        $onWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+        if ($onWindows) {
+            $acl = Get-Acl -LiteralPath $f.Run
+            $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $acl.AreAccessRulesProtected | Should -BeTrue
+            $rules = @($acl.Access)
+            $rules.Count | Should -Be 1
+            $rules[0].IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) | Should -Be $me
+            $rules[0].FileSystemRights.ToString() | Should -BeLike '*FullControl*'
+            @((Get-Acl -LiteralPath $f.Seeds).Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -ne $me }).Count | Should -Be 0
+        } else {
+            [System.IO.File]::GetUnixFileMode($f.Run) | Should -Be ([System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
+        }
         { InModuleScope Kickstart.Seed -Parameters @{ Root = $script:Tmp; T = $t } { New-KsRunFolder -OutputPath $Root -Name 'lab' -Timestamp $T } } |
             Should -Throw '*already exists*'
     }
