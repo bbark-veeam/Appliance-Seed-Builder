@@ -285,3 +285,179 @@ Describe 'output folders' {
             Should -Throw '*already exists*'
     }
 }
+
+BeforeDiscovery {
+    $script:OnWindowsHost = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+    $script:RefIsoTool = if (Get-Command xorriso -ErrorAction SilentlyContinue) { 'xorriso' }
+                         elseif (Get-Command hdiutil -ErrorAction SilentlyContinue) { 'hdiutil' } else { $null }
+}
+
+Describe 'seed ISO' {
+    BeforeAll {
+        $script:IsoTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ks-iso-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:IsoTmp | Out-Null
+        $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
+        function New-TestSeed {
+            param([string]$Name, [hashtable]$Files = @{})
+            $d = Join-Path $script:IsoTmp $Name
+            New-Item -ItemType Directory -Path $d | Out-Null
+            $all = [ordered]@{
+                'user-data'                    = "#cloud-config`nwrite_files: []`n"
+                'meta-data'                    = "instance-id: $Name-1`nlocal-hostname: $Name`n"
+                'veeam-proxy-autoinstall.json' = '{"install_mode":"veeam-lhr","is_singledisk":false}'
+            }
+            foreach ($k in $Files.Keys) { $all[$k] = $Files[$k] }
+            foreach ($k in $all.Keys) {
+                if ($null -eq $all[$k]) { continue }
+                if ($all[$k] -is [byte[]]) { $bytes = $all[$k] } else { $bytes = $script:Utf8.GetBytes([string]$all[$k]) }
+                [System.IO.File]::WriteAllBytes((Join-Path $d $k), $bytes)
+            }
+            return $d
+        }
+        function New-RefIso {
+            param([string]$Src, [string]$Out, [switch]$NoJoliet, [string]$Label = 'cidata')
+            $tool = if (Get-Command xorriso -ErrorAction SilentlyContinue) { 'xorriso' } else { 'hdiutil' }
+            if ($tool -eq 'xorriso') {
+                $a = @('-as', 'mkisofs', '-quiet', '-V', $Label, '-o', $Out)
+                if (-not $NoJoliet) { $a += '-J' }
+                & xorriso @($a + $Src) 2>$null | Out-Null
+            } else {
+                $a = @('makehybrid', '-quiet', '-iso', '-default-volume-name', $Label, '-o', $Out)
+                if (-not $NoJoliet) { $a += '-joliet' }
+                & hdiutil @($a + $Src) | Out-Null
+            }
+            if (-not (Test-Path -LiteralPath $Out)) { throw "reference ISO was not built by $tool" }
+        }
+    }
+    AfterAll { if ($script:IsoTmp -and (Test-Path $script:IsoTmp)) { Remove-Item -LiteralPath $script:IsoTmp -Recurse -Force } }
+
+    It 'accepts a valid seed folder' {
+        $d = New-TestSeed 'ok'
+        $s = InModuleScope Kickstart.Seed -Parameters @{ D = $d } { Test-KsSeedFolder $D }
+        $s.Files | Should -Be @('meta-data', 'user-data', 'veeam-proxy-autoinstall.json')
+        $s.Warnings.Count | Should -Be 0
+    }
+    It 'refuses a seed folder with <Case>' -TestCases @(
+        @{ Case = 'a secrets file'; Files = @{ 'secrets.json' = '{}' }; Msg = '*do not belong*secrets.json*' }
+        @{ Case = 'a wrongly-cased name'; Files = @{ 'User-Data' = "#cloud-config`n" }; Msg = '*do not belong*User-Data*' }
+        @{ Case = 'no meta-data'; Files = @{ 'meta-data' = $null }; Msg = '*missing meta-data*' }
+        @{ Case = 'a BOM'; Files = @{ 'meta-data' = [byte[]](0xEF, 0xBB, 0xBF, 0x61) }; Msg = '*meta-data starts with a UTF-8 BOM*' }
+        @{ Case = 'invalid UTF-8'; Files = @{ 'meta-data' = [byte[]](0x61, 0xFF, 0x62) }; Msg = '*meta-data is not valid UTF-8*' }
+        @{ Case = 'an empty file'; Files = @{ 'meta-data' = '' }; Msg = '*meta-data is empty*' }
+        @{ Case = 'no #cloud-config line'; Files = @{ 'user-data' = "write_files: []`n" }; Msg = "*#cloud-config*" }
+        @{ Case = 'a plaintext password'; Files = @{ 'user-data' = "#cloud-config`n# `"isPasswordCrypted`": false`n" }; Msg = '*plaintext password*' }
+        @{ Case = 'two autoinstall files'; Files = @{ 'veeam-vbr-autoinstall.json' = '{}' }; Msg = '*more than one autoinstall*' }
+        @{ Case = 'invalid autoinstall JSON'; Files = @{ 'veeam-proxy-autoinstall.json' = '{nope' }; Msg = '*not valid JSON*' }
+    ) {
+        $d = New-TestSeed ('bad-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) $Files
+        InModuleScope Kickstart.Seed -Parameters @{ D = $d; Msg = $Msg } { { Test-KsSeedFolder $D } | Should -Throw $Msg }
+    }
+    It 'refuses a seed folder with a sub-folder' {
+        $d = New-TestSeed 'subdir'
+        New-Item -ItemType Directory -Path (Join-Path $d 'extra') | Out-Null
+        InModuleScope Kickstart.Seed -Parameters @{ D = $d } { { Test-KsSeedFolder $D } | Should -Throw '*sub-folders*extra*' }
+    }
+    It 'warns on CRLF line endings' {
+        $d = New-TestSeed 'crlf' @{ 'meta-data' = "instance-id: x`r`nlocal-hostname: x`r`n" }
+        $s = InModuleScope Kickstart.Seed -Parameters @{ D = $d } { Test-KsSeedFolder $D }
+        $s.Warnings | Should -BeLike '*meta-data*CRLF*'
+    }
+
+    Context 'reading back an ISO (reference image)' -Skip:(-not $RefIsoTool) {
+        It 'verifies the label, names and content of a matching image' {
+            $d = New-TestSeed 'ref-ok'
+            $iso = Join-Path $script:IsoTmp 'ref-ok.iso'
+            New-RefIso $d $iso
+            $img = InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) }
+            $img.JolietVolumeId | Should -BeExactly 'cidata'
+            @($img.Files | ForEach-Object Name) | Should -Be @('meta-data', 'user-data', 'veeam-proxy-autoinstall.json')
+        }
+        It 'fails when a file changed after the build' {
+            $d = New-TestSeed 'ref-changed'
+            $iso = Join-Path $script:IsoTmp 'ref-changed.iso'
+            New-RefIso $d $iso
+            [System.IO.File]::WriteAllText((Join-Path $d 'meta-data'), "instance-id: other`nlocal-hostname: x`n")
+            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+                { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*meta-data differs*'
+            }
+        }
+        It 'fails when the image has no Joliet tree' {
+            $d = New-TestSeed 'ref-nojoliet'
+            $iso = Join-Path $script:IsoTmp 'ref-nojoliet.iso'
+            New-RefIso $d $iso -NoJoliet
+            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+                { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*no Joliet*'
+            }
+        }
+        It 'fails when the label is not cidata' {
+            $d = New-TestSeed 'ref-label'
+            $iso = Join-Path $script:IsoTmp 'ref-label.iso'
+            New-RefIso $d $iso -Label 'config2'
+            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+                { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*not CIDATA*'
+            }
+        }
+        It 'fails when the image has a file the seed folder does not' {
+            $d = New-TestSeed 'ref-extra' @{ 'network-config' = "version: 2`n" }
+            $iso = Join-Path $script:IsoTmp 'ref-extra.iso'
+            New-RefIso $d $iso
+            Remove-Item -LiteralPath (Join-Path $d 'network-config')
+            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+                { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*unexpected entries*network-config*'
+            }
+        }
+    }
+
+    Context 'building with IMAPI2' -Skip:(-not $OnWindowsHost) {
+        It 'builds a verified, private cidata ISO' {
+            $d = New-TestSeed 'imapi-ok' @{ 'network-config' = "version: 2`n" }
+            $out = Join-Path $script:IsoTmp 'imapi-ok-seed.iso'
+            $r = New-KickstartSeedIso -Path $d -OutputPath $out
+            $r.Path | Should -Be $out
+            $r.JolietVolumeId | Should -BeExactly 'cidata'
+            $r.PrimaryVolumeId | Should -Be 'CIDATA'
+            $r.Files | Should -Be @('meta-data', 'network-config', 'user-data', 'veeam-proxy-autoinstall.json')
+            $acl = Get-Acl -LiteralPath $out
+            $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $acl.AreAccessRulesProtected | Should -BeTrue
+            @($acl.Access).Count | Should -Be 1
+            @($acl.Access)[0].IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) | Should -Be $me
+        }
+        It 'builds with the UDF bridge too' {
+            $d = New-TestSeed 'imapi-udf'
+            $r = New-KickstartSeedIso -Path $d -OutputPath (Join-Path $script:IsoTmp 'imapi-udf-seed.iso') -FileSystem Iso9660JolietUdf
+            $r.JolietVolumeId | Should -BeExactly 'cidata'
+        }
+        It 'never overwrites without -Force' {
+            $d = New-TestSeed 'imapi-force'
+            $out = Join-Path $script:IsoTmp 'imapi-force-seed.iso'
+            $null = New-KickstartSeedIso -Path $d -OutputPath $out
+            { New-KickstartSeedIso -Path $d -OutputPath $out } | Should -Throw '*already exists*'
+            (New-KickstartSeedIso -Path $d -OutputPath $out -Force).Path | Should -Be $out
+        }
+        It 'refuses <Case>' -TestCases @(
+            @{ Case = 'an output not ending in .iso'; Out = 'seed.img'; Msg = '*must end in .iso*' }
+            @{ Case = 'an output inside the seed folder'; Out = '<seed>'; Msg = '*inside the seed folder*' }
+            @{ Case = 'an output folder that does not exist'; Out = 'missing\x-seed.iso'; Msg = '*does not exist*' }
+        ) {
+            $d = New-TestSeed ('imapi-ref-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $o = if ($Out -eq '<seed>') { Join-Path $d 'x-seed.iso' } else { Join-Path $script:IsoTmp $Out }
+            { New-KickstartSeedIso -Path $d -OutputPath $o } | Should -Throw $Msg
+            Test-Path -LiteralPath $o | Should -BeFalse
+        }
+        It 'refuses an output in the kit folder' {
+            $d = New-TestSeed 'imapi-kit'
+            $kit = InModuleScope Kickstart.Seed { $script:KsKitRoot }
+            { New-KickstartSeedIso -Path $d -OutputPath (Join-Path $kit 'x-seed.iso') } | Should -Throw '*kit folder*'
+        }
+    }
+
+    Context 'building off Windows' -Skip:$OnWindowsHost {
+        It 'checks the seed folder, then says IMAPI2 needs Windows' {
+            $d = New-TestSeed 'offwin'
+            { New-KickstartSeedIso -Path $d -OutputPath (Join-Path $script:IsoTmp 'offwin-seed.iso') } | Should -Throw '*needs Windows*'
+            $bad = New-TestSeed 'offwin-bad' @{ 'secrets.json' = '{}' }
+            { New-KickstartSeedIso -Path $bad -OutputPath (Join-Path $script:IsoTmp 'offwin-bad-seed.iso') } | Should -Throw '*do not belong*'
+        }
+    }
+}

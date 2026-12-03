@@ -6,7 +6,7 @@
     Description          = 'Generates validated cloud-init seeds for Veeam 13.2 appliances from a fleet profile and manifest.'
     PowerShellVersion    = '5.1'
     CompatiblePSEditions = @('Desktop', 'Core')
-    FunctionsToExport    = @('Import-KickstartProfile', 'Import-KickstartManifest', 'Import-KickstartExistingMacs', 'Test-KickstartFleet', 'ConvertTo-KickstartPasswordHash')
+    FunctionsToExport    = @('Import-KickstartProfile', 'Import-KickstartManifest', 'Import-KickstartExistingMacs', 'Test-KickstartFleet', 'ConvertTo-KickstartPasswordHash', 'New-KickstartSeedIso')
     CmdletsToExport      = @()
     VariablesToExport    = @()
     AliasesToExport      = @()

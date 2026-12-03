@@ -11,5 +11,6 @@ Export-ModuleMember -Function @(
     'Import-KickstartManifest',
     'Import-KickstartExistingMacs',
     'Test-KickstartFleet',
-    'ConvertTo-KickstartPasswordHash'
+    'ConvertTo-KickstartPasswordHash',
+    'New-KickstartSeedIso'
 )
