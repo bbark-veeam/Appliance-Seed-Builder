@@ -80,6 +80,11 @@ $tip.SetToolTip($txtName, "Names the run folder and the saved profile. Letters, 
 $btnLoad = New-Ctl Button $form 344 31 110 24 'Load profile...'
 $btnSave = New-Ctl Button $form 460 31 110 24 'Save profile...'
 $lblProfileFile = New-Lbl $form 580 32 400 'Settings not saved yet (passwords are never saved).' $gray
+$lblProfileFile.AutoEllipsis = $true
+function Set-ProfileLabel { param([string]$Verb, [string]$Path)
+    $lblProfileFile.Text = "${Verb}: $([System.IO.Path]::GetFileName($Path))"
+    $tip.SetToolTip($lblProfileFile, $Path)
+}
 
 # ---- left column: appliance + network ----
 $grpApp = New-Ctl GroupBox $form 16 62 476 88 'Appliance'
@@ -536,7 +541,7 @@ $btnLoad.Add_Click({
         $p = Import-ApplianceProfile $d.FileName
         Set-FormFromProfile $p
         $script:ProfileFile = $d.FileName
-        $lblProfileFile.Text = "Loaded: $($d.FileName)"
+        Set-ProfileLabel 'Loaded' $d.FileName
         Set-Status 'Profile loaded. Enter the passwords; they are never saved.'
     } catch { Show-Message ("This profile cannot be used:`r`n`r`n" + $_.Exception.Message) }
 })
@@ -549,7 +554,7 @@ $btnSave.Add_Click({
     try {
         $f = Export-ApplianceProfile -Document (Get-ProfileDocument) -Path $d.FileName
         $script:ProfileFile = $f
-        $lblProfileFile.Text = "Saved: $f"
+        Set-ProfileLabel 'Saved' $f
     } catch { Show-Message ("The settings were not saved:`r`n`r`n" + $_.Exception.Message) }
 })
 
