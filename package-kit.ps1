@@ -25,7 +25,10 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $zip = Join-Path $out "$name.zip"
 if (Test-Path -LiteralPath $zip) { throw "Already exists: $zip" }
 
-git archive --format=zip --prefix="$name/" -o $zip HEAD -- $allow
+$tz = $env:TZ
+$env:TZ = 'UTC'
+try { git archive --format=zip --prefix="$name/" -o $zip HEAD -- $allow }
+finally { $env:TZ = $tz }
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
