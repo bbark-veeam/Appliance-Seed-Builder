@@ -59,7 +59,11 @@ Describe 'sha512-crypt' {
         $probe = if ($ossl) { 'x' | & $ossl.Source passwd -6 -salt abc -stdin 2>$null } else { $null }
         if (-not ($probe -like '$6$*')) { Set-ItResult -Skipped -Because 'this openssl has no passwd -6'; return }
         $pw = 'Lab-Test-Passw0rd!x'; $salt = 'Q9zr./AbCdEfGh12'
-        $want = ($pw | & $ossl.Source passwd -6 -salt $salt -stdin).Trim()
+        $in = [System.IO.Path]::GetTempFileName()
+        try {
+            [System.IO.File]::WriteAllText($in, "$pw`n", (New-Object System.Text.UTF8Encoding($false)))
+            $want = (& $ossl.Source passwd -6 -salt $salt -in $in).Trim()
+        } finally { Remove-Item -LiteralPath $in -Force }
         InModuleScope Appliance.Seed -Parameters @{ Pw = $pw; Salt = $salt; Want = $want } {
             ConvertTo-KsSha512Crypt -Password $Pw -Salt $Salt | Should -BeExactly $Want
         }
