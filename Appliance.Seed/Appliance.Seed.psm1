@@ -13,5 +13,12 @@ Export-ModuleMember -Function @(
     'Test-ApplianceFleet',
     'ConvertTo-AppliancePasswordHash',
     'New-ApplianceSeedIso',
-    'New-ApplianceSeeds'
+    'New-ApplianceSeeds',
+    'Test-ApplianceSeedRun',
+    'New-ApplianceProfileDocument',
+    'ConvertTo-ApplianceProfile',
+    'Export-ApplianceProfile',
+    'Test-AppliancePassword',
+    'ConvertTo-ApplianceManifest',
+    'Export-ApplianceManifest'
 )

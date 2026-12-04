@@ -14,12 +14,16 @@ function New-ApplianceSeeds {
     .EXAMPLE
         New-ApplianceSeeds -ProfilePath .\site1-repos.json -ManifestPath .\site1-repos.csv
     .EXAMPLE
+        New-ApplianceSeeds -ApplianceProfile (New-ApplianceProfileDocument ...) -Manifest (ConvertTo-ApplianceManifest $rows)
+    .EXAMPLE
         New-ApplianceSeeds -ProfilePath .\p.json -ManifestPath .\m.csv -ExistingMacsPath .\existing-macs.csv -SecretsPath .\earlier\secrets.json -CheckDns
     #>
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Files')]
     param(
-        [Parameter(Mandatory = $true)][string]$ProfilePath,
-        [Parameter(Mandatory = $true)][string]$ManifestPath,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Files')][string]$ProfilePath,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Files')][string]$ManifestPath,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Objects')]$ApplianceProfile,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Objects')]$Manifest,
         [string]$ExistingMacsPath,
         [string]$SecretsPath,
         [string]$OutputPath,
@@ -31,8 +35,13 @@ function New-ApplianceSeeds {
     )
     $ErrorActionPreference = 'Stop'
 
-    $prof = Import-ApplianceProfile $ProfilePath
-    $manifest = Import-ApplianceManifest $ManifestPath
+    if ($PSCmdlet.ParameterSetName -eq 'Files') {
+        $prof = Import-ApplianceProfile $ProfilePath
+        $manifest = Import-ApplianceManifest $ManifestPath
+    } else {
+        $prof = Resolve-KsProfileInput $ApplianceProfile
+        $manifest = $Manifest
+    }
     $existing = @()
     if ($ExistingMacsPath) { $existing = @(Import-ApplianceExistingMacs $ExistingMacsPath) }
     $fleet = Test-ApplianceFleet -Profile $prof -Manifest $manifest -ExistingMacs $existing
@@ -150,4 +159,65 @@ function Get-KsCheckedPassword {
         return $a
     }
     throw "No valid $Account password after 3 attempts."
+}
+
+function Resolve-KsProfileInput {
+    <# Accepts a normalized profile, or a profile document (validated here). #>
+    param([Parameter(Mandatory = $true)]$InputObject)
+    if ($InputObject -is [System.Collections.IDictionary] -or $null -ne $InputObject.PSObject.Properties['schemaVersion']) {
+        return (ConvertTo-ApplianceProfile -Document $InputObject)
+    }
+    foreach ($n in 'Name', 'Role', 'Network', 'VeeamAdmin', 'VeeamSo') {
+        if ($null -eq $InputObject.PSObject.Properties[$n]) { throw "Not a profile: missing '$n'. Pass Import-ApplianceProfile or New-ApplianceProfileDocument output." }
+    }
+    return $InputObject
+}
+
+function Test-ApplianceSeedRun {
+    <#
+    .SYNOPSIS
+        Runs every check New-ApplianceSeeds makes before writing (profile, host list, existing MACs,
+        reused secrets file), without building anything. Passwords are checked separately
+        (Test-AppliancePassword).
+    .DESCRIPTION
+        Returns Valid, Errors, Warnings, Hosts (normalized, with the MAC each seed will use),
+        MacsCheckedAgainstExisting and SecretsSource. Never throws for an input problem.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]$ApplianceProfile,
+        [Parameter(Mandatory = $true)]$Manifest,
+        [string]$ExistingMacsPath,
+        [string]$SecretsPath
+    )
+    $errors = New-Object System.Collections.Generic.List[string]
+    $warnings = New-Object System.Collections.Generic.List[string]
+    $result = { param($Hosts, [bool]$Checked, [string]$SecretsSource)
+        [pscustomobject]@{
+            Valid = ($errors.Count -eq 0); Errors = [string[]]$errors.ToArray(); Warnings = [string[]]$warnings.ToArray()
+            Hosts = @($Hosts); MacsCheckedAgainstExisting = $Checked; SecretsSource = $SecretsSource
+        }
+    }
+    $addThrown = { param($Message)
+        $parts = @($Message -split "`n\s*- " | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($parts.Count -gt 1) { foreach ($x in $parts[1..($parts.Count - 1)]) { $errors.Add($x) } } else { $errors.Add($Message) }
+    }
+
+    try { $prof = Resolve-KsProfileInput $ApplianceProfile }
+    catch { & $addThrown $_.Exception.Message; return (& $result @() $false $null) }
+
+    $existing = @()
+    if ($ExistingMacsPath) {
+        try { $existing = @(Import-ApplianceExistingMacs $ExistingMacsPath) } catch { $errors.Add($_.Exception.Message) }
+    }
+    $fleet = Test-ApplianceFleet -Profile $prof -Manifest $Manifest -ExistingMacs $existing
+    foreach ($x in $fleet.Errors) { $errors.Add($x) }
+    foreach ($x in $fleet.Warnings) { $warnings.Add($x) }
+
+    $secretsSource = 'generated'
+    if ($SecretsPath) {
+        try { $secretsSource = (Get-KsRunSecrets -KsProfile $prof -Path $SecretsPath).Source }
+        catch { & $addThrown $_.Exception.Message; $secretsSource = $null }
+    }
+    return (& $result $fleet.Hosts ([bool]$fleet.MacsCheckedAgainstExisting) $secretsSource)
 }

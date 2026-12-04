@@ -692,3 +692,138 @@ Describe 'seed generation' {
         }
     }
 }
+
+Describe 'seed builder support' {
+    BeforeAll {
+        $script:SbTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ks-sb-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:SbTmp | Out-Null
+        function New-TestDoc {
+            param([hashtable]$Extra = @{})
+            $a = @{ Name = 'sb'; Role = 'vbproxy'; PrefixLength = 24; Gateway = '10.0.0.1'; Dns = @('10.0.0.3'); DnsSuffix = 'lab.example' }
+            foreach ($k in $Extra.Keys) { $a[$k] = $Extra[$k] }
+            New-ApplianceProfileDocument @a
+        }
+        $script:Rows = @(
+            @{ vm_name = 'vm-a'; hostname = 'proxy-a'; ip = '10.0.0.75'; gateway = ''; dns = ''; mac = '' }
+            @{ hostname = 'proxy-b'; ip = '10.0.0.76' }
+        )
+    }
+    AfterAll { if ($script:SbTmp -and (Test-Path $script:SbTmp)) { Remove-Item -LiteralPath $script:SbTmp -Recurse -Force } }
+
+    Context 'profile documents' {
+        It 'builds a document that validates to the same settings' {
+            $p = ConvertTo-ApplianceProfile (New-TestDoc @{ Iscsi = $true; SingleDisk = $true; NtpServers = @('ntp1.lab.example, 10.0.0.9'); NtpRunSync = $false; VeeamAdminTemp = $true; VeeamSoTemp = $true })
+            $p.Role | Should -Be 'vbproxy'; $p.Iscsi | Should -BeTrue; $p.SingleDisk | Should -BeTrue
+            $p.Ntp.Servers | Should -Be @('ntp1.lab.example', '10.0.0.9'); $p.Ntp.RunSync | Should -BeFalse
+            $p.VeeamAdmin.IsTempPassword | Should -BeTrue; $p.VeeamSo.IsTempPassword | Should -BeTrue
+            $p.Source | Should -Be '(entered in the seed builder)'
+        }
+        It 'keeps a single DNS server as a list and splits several' {
+            (New-TestDoc).network.dns | Should -BeOfType [string]
+            @((New-TestDoc).network.dns).Count | Should -Be 1
+            ((New-TestDoc).network.dns -is [array]) | Should -BeTrue
+            (New-TestDoc @{ Dns = '10.0.0.3; 10.0.0.4 10.0.0.5' }).network.dns | Should -Be @('10.0.0.3', '10.0.0.4', '10.0.0.5')
+        }
+        It 'leaves out ntp, gateway and dnsSuffix when blank' {
+            $d = New-TestDoc @{ Gateway = ' '; DnsSuffix = ''; NtpServers = @('') }
+            $d.Contains('ntp') | Should -BeFalse
+            $d.network.Contains('gateway') | Should -BeFalse
+            $d.network.Contains('dnsSuffix') | Should -BeFalse
+        }
+        It 'writes veeamso as disabled with no other keys' {
+            $d = New-TestDoc @{ VeeamSoEnabled = $false; VeeamSoTemp = $true }
+            @($d.veeamso.Keys) | Should -Be @('isEnabled')
+            (ConvertTo-ApplianceProfile $d).VeeamSo.IsEnabled | Should -BeFalse
+        }
+        It 'reports every problem in an invalid document' {
+            $d = New-TestDoc @{ Role = 'veeam-lhr'; Iscsi = $true; VeeamSoEnabled = $false }
+            { ConvertTo-ApplianceProfile $d } | Should -Throw '*iscsi: only valid*hardened repository with veeamso disabled*'
+        }
+        It 'saves a profile that Import-ApplianceProfile reads back identically' {
+            $f = Join-Path $script:SbTmp 'saved.json'
+            $d = New-TestDoc @{ NtpServers = 'ntp.lab.example' }
+            Export-ApplianceProfile -Document $d -Path $f | Should -Be $f
+            $a = Import-ApplianceProfile $f
+            $b = ConvertTo-ApplianceProfile $d
+            ($a | Select-Object * -ExcludeProperty Source | ConvertTo-Json -Depth 5) | Should -Be ($b | Select-Object * -ExcludeProperty Source | ConvertTo-Json -Depth 5)
+            [System.IO.File]::ReadAllBytes($f)[0] | Should -Not -Be 0xEF
+        }
+        It 'does not save an invalid profile or a non-.json path' {
+            $f = Join-Path $script:SbTmp 'bad.json'
+            { Export-ApplianceProfile -Document (New-TestDoc @{ PrefixLength = 40 }) -Path $f } | Should -Throw '*prefixLength*'
+            Test-Path $f | Should -BeFalse
+            { Export-ApplianceProfile -Document (New-TestDoc) -Path (Join-Path $script:SbTmp 'p.txt') } | Should -Throw '*must end in .json*'
+        }
+        It 'checks passwords against the appliance policy' {
+            Test-AppliancePassword 'Lab-Test-Passw0rd!x' | Should -BeNullOrEmpty
+            Test-AppliancePassword 'short' | Should -Contain '15+ characters'
+            Test-AppliancePassword '' | Should -Not -BeNullOrEmpty
+        }
+    }
+
+    Context 'host lists' {
+        It 'turns grid rows into a manifest, keeping blank rows for line numbers' {
+            $m = ConvertTo-ApplianceManifest @($script:Rows[0], @{}, @{ hostname = 'bad_name'; ip = '10.0.0.77' })
+            $m.Columns | Should -Be @('vm_name', 'hostname', 'ip', 'gateway', 'dns', 'mac')
+            $m.Rows.Count | Should -Be 3
+            $r = Test-ApplianceSeedRun -ApplianceProfile (New-TestDoc) -Manifest $m
+            $r.Valid | Should -BeFalse
+            $r.Errors | Should -BeLike "manifest line 4 (bad_name)*"
+        }
+        It 'saves a CSV that Import-ApplianceManifest reads back, without blank rows' {
+            $f = Join-Path $script:SbTmp 'hosts.csv'
+            $rows = @($script:Rows[0], @{}, @{ hostname = 'proxy-c'; ip = '10.0.0.78'; dns = '10.0.0.3;10.0.0.4'; vm_name = 'site, rack 1' })
+            Export-ApplianceManifest -Rows $rows -Path $f | Out-Null
+            $back = Import-ApplianceManifest $f
+            $back.Rows.Count | Should -Be 2
+            $back.Rows[1].vm_name | Should -Be 'site, rack 1'
+            $back.Rows[1].dns | Should -Be '10.0.0.3;10.0.0.4'
+            (Get-Content $f -TotalCount 1) | Should -BeExactly 'vm_name,hostname,ip,gateway,dns,mac'
+        }
+        It 'refuses a non-.csv path' {
+            { Export-ApplianceManifest -Rows $script:Rows -Path (Join-Path $script:SbTmp 'h.txt') } | Should -Throw '*must end in .csv*'
+        }
+    }
+
+    Context 'Test-ApplianceSeedRun' {
+        It 'returns the hosts with the MAC each seed will use' {
+            $r = Test-ApplianceSeedRun -ApplianceProfile (New-TestDoc) -Manifest (ConvertTo-ApplianceManifest $script:Rows)
+            $r.Valid | Should -BeTrue
+            @($r.Hosts | ForEach-Object Mac) | Should -Be @('00:50:56:00:00:4b', '00:50:56:00:00:4c')
+            $r.Hosts[0].VmName | Should -Be 'vm-a'
+            $r.Hosts[1].VmName | Should -Be 'proxy-b'
+            $r.SecretsSource | Should -Be 'generated'
+        }
+        It 'lists profile problems one per error, without throwing' {
+            $r = Test-ApplianceSeedRun -ApplianceProfile (New-TestDoc @{ Role = 'veeam-lhr'; Iscsi = $true; VeeamSoEnabled = $false }) -Manifest (ConvertTo-ApplianceManifest $script:Rows)
+            $r.Valid | Should -BeFalse
+            $r.Errors.Count | Should -Be 2
+            $r.Errors[0] | Should -BeLike 'profile.iscsi*'
+        }
+        It 'reports an unreadable existing-MAC file and a secrets file that does not fit the profile' {
+            $mac = Join-Path $script:SbTmp 'macs.txt'; [System.IO.File]::WriteAllText($mac, "not-a-mac`n")
+            $sec = Join-Path $script:SbTmp 'sec.json'
+            [System.IO.File]::WriteAllText($sec, '{"schemaVersion":1,"veeamadmin":{"mfaSecretKey":"JBSWY3DPEHPK3PXQ"}}')
+            $r = Test-ApplianceSeedRun -ApplianceProfile (New-TestDoc) -Manifest (ConvertTo-ApplianceManifest $script:Rows) -ExistingMacsPath $mac -SecretsPath $sec
+            $r.Valid | Should -BeFalse
+            ($r.Errors -join "`n") | Should -BeLike '*unreadable*'
+            ($r.Errors -join "`n") | Should -BeLike '*veeamso.recoveryToken: required*'
+            $r.SecretsSource | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'New-ApplianceSeeds from the builder' {
+        It 'builds from a document and grid rows' {
+            $ss1 = ConvertTo-SecureString 'Lab-Test-Passw0rd!x' -AsPlainText -Force
+            $ss2 = ConvertTo-SecureString 'Other-Passw0rd!yZq' -AsPlainText -Force
+            $r = New-ApplianceSeeds -ApplianceProfile (New-TestDoc) -Manifest (ConvertTo-ApplianceManifest $script:Rows) -OutputPath (Join-Path $script:SbTmp 'out') -VeeamAdminPassword $ss1 -VeeamSoPassword $ss2 -NoIso
+            @($r.Hosts | ForEach-Object Hostname) | Should -Be @('proxy-a', 'proxy-b')
+            $report = [System.IO.File]::ReadAllText($r.Report)
+            $report | Should -BeLike '*Profile:   sb  ((entered in the seed builder))*'
+            $report | Should -BeLike '*Manifest:  (entered in the seed builder)*'
+        }
+        It 'refuses an object that is not a profile' {
+            { New-ApplianceSeeds -ApplianceProfile ([pscustomobject]@{ Name = 'x' }) -Manifest (ConvertTo-ApplianceManifest $script:Rows) -NoIso } | Should -Throw "*Not a profile*"
+        }
+    }
+}
