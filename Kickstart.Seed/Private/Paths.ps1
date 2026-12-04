@@ -47,7 +47,7 @@ function Assert-KsSafeOutputRoot {
         if (Test-KsUnder $FullPath $p) { throw "Output folder '$FullPath' is inside the system folder '$p'." }
     }
     if (Test-KsUnder $FullPath $script:KsKitRoot) {
-        throw "Output folder '$FullPath' is inside the Kickstart kit folder. Seeds hold MFA keys; keep them outside the kit."
+        throw "Output folder '$FullPath' is inside the Seed Builder kit folder. Seeds hold MFA keys; keep them outside the kit."
     }
 }
 

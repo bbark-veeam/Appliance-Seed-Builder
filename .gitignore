@@ -1,0 +1,14 @@
+# Internal / never-distribute: project reference only (findings, scope, lab runbooks).
+internal/
+
+# Per-engineer support work.
+Engineer Issues/
+
+# Build / release artifacts.
+builds/
+
+# Seed outputs and secrets: never committed.
+*.iso
+secrets.json
+seeds/
+run-report.txt
