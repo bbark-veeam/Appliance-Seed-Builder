@@ -11,7 +11,7 @@ param([string]$Label)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
-$allow = @('Appliance.Seed', 'SeedBuilder.ps1', 'Launch-SeedBuilder.cmd', 'VERSION', 'TESTER-GUIDE.md')
+$allow = @('Appliance.Seed', 'SeedBuilder.ps1', 'Launch-SeedBuilder.cmd', 'VERSION', 'TESTER-GUIDE.md', 'CREDITS.md')
 
 $dirty = @(git status --porcelain -- $allow)
 if ($dirty.Count) { throw "Uncommitted changes in kit files; commit first:`n$($dirty -join "`n")" }

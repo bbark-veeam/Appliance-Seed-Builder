@@ -115,3 +115,9 @@ Anything goes. Some ideas:
 
 **Never send** `secrets.json`, seed ISOs, the `seeds\` folder or any password. If something
 needs them to explain, describe it instead.
+
+## Credits
+
+We'd like to thank you in [CREDITS.md](CREDITS.md). When you send your results, tell us how you
+would like to be listed: your name, a GitHub handle, or not at all. Nobody is listed without
+saying yes.
