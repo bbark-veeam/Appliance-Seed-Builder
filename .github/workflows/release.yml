@@ -1,0 +1,108 @@
+name: release
+
+# Cut a release by pushing a tag that matches VERSION, with a WHATS-NEW.md section for it:
+#   git tag v1.0.0 && git push origin v1.0.0
+# Actions tab, "Run workflow": rebuild the release for an existing tag, or tick "dry run" to
+# build and check the zip from the chosen ref without publishing anything.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build a release for, e.g. v1.0.0 (blank for a dry run of the selected branch)'
+        required: false
+      dry_run:
+        description: 'Dry run: build and check the zip, publish nothing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
+
+  release:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Check the tag matches VERSION and has release notes
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          REF="${{ inputs.tag || github.ref_name }}"
+          echo "VERSION: $VER | ref: $REF | dry run: $DRY_RUN"
+          if [ "$DRY_RUN" != "true" ] && [ "${REF#v}" != "$VER" ]; then
+            echo "::error::Tag '$REF' does not match VERSION ($VER). Bump VERSION or retag."
+            exit 1
+          fi
+          awk -v ver="(v${VER})" '
+            index($0, "## ") == 1 && index($0, ver) > 0 { p = 1; next }
+            index($0, "## ") == 1 && p { exit }
+            p { print }
+          ' WHATS-NEW.md > whatsnew_section.md
+          if [ ! -s whatsnew_section.md ]; then
+            echo "::error::WHATS-NEW.md has no section for v${VER}."
+            exit 1
+          fi
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      - name: Build the kit
+        shell: pwsh
+        run: ./package-kit.ps1 | Format-List
+
+      - name: Check the kit
+        run: |
+          cd builds
+          ZIP="Veeam-Appliance-Seed-Builder-${VER}.zip"
+          test -f "$ZIP" && test -f "$ZIP.sha256"
+          sha256sum -c "$ZIP.sha256"
+          unzip -l "$ZIP"
+          if unzip -Z1 "$ZIP" | grep -E '(^|/)(examples|tests|internal|\.github)/|secrets\.json$|\.iso$'; then
+            echo "::error::The kit contains files that must not ship."
+            exit 1
+          fi
+
+      - name: Attest build provenance
+        if: env.DRY_RUN != 'true' && !github.event.repository.private
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: builds/Veeam-Appliance-Seed-Builder-${{ env.VER }}.zip
+
+      - name: Keep the dry-run kit
+        if: env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dry-run-kit
+          path: builds/
+
+      - name: Publish or update the release
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp .github/RELEASE_QUICKSTART.md RELEASE_NOTES.md
+          printf '\n---\n\n## New in v%s\n\n' "$VER" >> RELEASE_NOTES.md
+          cat whatsnew_section.md >> RELEASE_NOTES.md
+          ZIP="builds/Veeam-Appliance-Seed-Builder-${VER}.zip"
+          if gh release view "v${VER}" >/dev/null 2>&1; then
+            gh release edit "v${VER}" --title "v${VER}" --notes-file RELEASE_NOTES.md
+            gh release upload "v${VER}" "$ZIP" "$ZIP.sha256" --clobber
+          else
+            gh release create "v${VER}" "$ZIP" "$ZIP.sha256" --title "v${VER}" --notes-file RELEASE_NOTES.md --verify-tag
+          fi

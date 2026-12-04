@@ -75,7 +75,7 @@ The kit contains:
 | `Launch-SeedBuilder.cmd` | Double-click to start the Seed Builder. |
 | `SeedBuilder.ps1` | The Seed Builder window. |
 | `Appliance.Seed\` | The PowerShell module that validates and builds everything. |
-| `README.md`, `LICENSE`, `DISCLAIMER.md` | This guide, the MIT license and the disclaimer. |
+| `README.md`, `WHATS-NEW.md`, `LICENSE`, `DISCLAIMER.md` | This guide, the release notes, the MIT license and the disclaimer. |
 | `VERSION`, `CREDITS.md`, `TESTER-GUIDE.md` | Version, thanks, and the guide for pre-release testers. |
 
 ## Quick start
