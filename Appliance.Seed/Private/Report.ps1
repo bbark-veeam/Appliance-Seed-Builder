@@ -93,7 +93,7 @@ function Format-KsRunReport {
         return "  ${Name}: policy passed, stored only as a sha512-crypt hash with a fresh salt per seed; $temp; $mfa$extra"
     }
 
-    $L.Add("Veeam Appliance Kickstart - seed run report")
+    $L.Add("Veeam Appliance Seed Builder - seed run report")
     $L.Add("============================================")
     $L.Add("Run:       $($Run.Folder)")
     $L.Add("Built:     $($Run.BuiltUtc) (UTC)   module $($Run.ModuleVersion)")

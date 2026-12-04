@@ -69,7 +69,7 @@ function ConvertTo-KsSecretsJson {
     param([Parameter(Mandatory = $true)]$Secrets, [string]$ProfileName, [string]$BuiltUtc)
     $doc = [ordered]@{
         schemaVersion = 1
-        note          = 'SENSITIVE. MFA keys and recovery token shared by every seed in this run. Pass this file to New-KickstartSeeds -SecretsPath to build matching seeds. Passwords are not stored.'
+        note          = 'SENSITIVE. MFA keys and recovery token shared by every seed in this run. Pass this file to New-ApplianceSeeds -SecretsPath to build matching seeds. Passwords are not stored.'
         profile       = $ProfileName
         builtUtc      = $BuiltUtc
     }

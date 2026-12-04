@@ -1,4 +1,4 @@
-function Import-KickstartProfile {
+function Import-ApplianceProfile {
     <#
     .SYNOPSIS
         Reads and validates a fleet profile (shared settings for every appliance in a run).

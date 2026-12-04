@@ -7,11 +7,11 @@ foreach ($folder in 'Private', 'Public') {
 }
 
 Export-ModuleMember -Function @(
-    'Import-KickstartProfile',
-    'Import-KickstartManifest',
-    'Import-KickstartExistingMacs',
-    'Test-KickstartFleet',
-    'ConvertTo-KickstartPasswordHash',
-    'New-KickstartSeedIso',
-    'New-KickstartSeeds'
+    'Import-ApplianceProfile',
+    'Import-ApplianceManifest',
+    'Import-ApplianceExistingMacs',
+    'Test-ApplianceFleet',
+    'ConvertTo-AppliancePasswordHash',
+    'New-ApplianceSeedIso',
+    'New-ApplianceSeeds'
 )

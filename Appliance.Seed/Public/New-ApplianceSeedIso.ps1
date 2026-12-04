@@ -1,4 +1,4 @@
-function New-KickstartSeedIso {
+function New-ApplianceSeedIso {
     <#
     .SYNOPSIS
         Builds a cloud-init seed ISO (label cidata) from one seed folder with Windows IMAPI2, then verifies it.
@@ -9,7 +9,7 @@ function New-KickstartSeedIso {
         Refuses to write into system folders, the kit folder or the seed folder, and never
         overwrites unless -Force is given.
     .EXAMPLE
-        New-KickstartSeedIso -Path .\seeds\repo-01 -OutputPath .\iso\repo-01-seed.iso
+        New-ApplianceSeedIso -Path .\seeds\repo-01 -OutputPath .\iso\repo-01-seed.iso
     #>
     [CmdletBinding()]
     param(

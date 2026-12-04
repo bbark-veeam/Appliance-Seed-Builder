@@ -1,10 +1,10 @@
-function New-KickstartSeeds {
+function New-ApplianceSeeds {
     <#
     .SYNOPSIS
         Builds one cloud-init seed per appliance (Veeam 13.2 VIA, stock ISO) from a fleet profile and a manifest.
     .DESCRIPTION
         Validates the profile, the manifest and the passwords before writing anything. Then creates a
-        new run folder (current user only) under -OutputPath, default Documents\Veeam Kickstart\Seeds:
+        new run folder (current user only) under -OutputPath, default Documents\Veeam Appliance Seed Builder\Seeds:
             seeds\<hostname>\   user-data, meta-data, network-config, veeam-proxy-autoinstall.json
             iso\<hostname>-seed.iso
             secrets.json        shared MFA keys + recovery token (only when the profile needs them)
@@ -12,9 +12,9 @@ function New-KickstartSeeds {
         Passwords are only ever written as sha512-crypt hashes, freshly salted per seed. A failed run
         removes its run folder.
     .EXAMPLE
-        New-KickstartSeeds -ProfilePath .\site1-repos.json -ManifestPath .\site1-repos.csv
+        New-ApplianceSeeds -ProfilePath .\site1-repos.json -ManifestPath .\site1-repos.csv
     .EXAMPLE
-        New-KickstartSeeds -ProfilePath .\p.json -ManifestPath .\m.csv -ExistingMacsPath .\existing-macs.csv -SecretsPath .\earlier\secrets.json -CheckDns
+        New-ApplianceSeeds -ProfilePath .\p.json -ManifestPath .\m.csv -ExistingMacsPath .\existing-macs.csv -SecretsPath .\earlier\secrets.json -CheckDns
     #>
     [CmdletBinding()]
     param(
@@ -31,11 +31,11 @@ function New-KickstartSeeds {
     )
     $ErrorActionPreference = 'Stop'
 
-    $prof = Import-KickstartProfile $ProfilePath
-    $manifest = Import-KickstartManifest $ManifestPath
+    $prof = Import-ApplianceProfile $ProfilePath
+    $manifest = Import-ApplianceManifest $ManifestPath
     $existing = @()
-    if ($ExistingMacsPath) { $existing = @(Import-KickstartExistingMacs $ExistingMacsPath) }
-    $fleet = Test-KickstartFleet -Profile $prof -Manifest $manifest -ExistingMacs $existing
+    if ($ExistingMacsPath) { $existing = @(Import-ApplianceExistingMacs $ExistingMacsPath) }
+    $fleet = Test-ApplianceFleet -Profile $prof -Manifest $manifest -ExistingMacs $existing
     if (-not $fleet.Valid) {
         throw ("The manifest has {0} problem(s); nothing was written:`n  - {1}" -f $fleet.Errors.Count, ($fleet.Errors -join "`n  - "))
     }

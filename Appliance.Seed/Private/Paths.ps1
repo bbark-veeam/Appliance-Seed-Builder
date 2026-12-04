@@ -54,7 +54,7 @@ function Assert-KsSafeOutputRoot {
 function Get-KsDefaultOutputRoot {
     $docs = [Environment]::GetFolderPath('MyDocuments')
     if ([string]::IsNullOrEmpty($docs)) { throw "No Documents folder for this account; pass -OutputPath." }
-    return (Join-Path (Join-Path $docs 'Veeam Kickstart') 'Seeds')
+    return (Join-Path (Join-Path $docs 'Veeam Appliance Seed Builder') 'Seeds')
 }
 
 function Protect-KsFolder {

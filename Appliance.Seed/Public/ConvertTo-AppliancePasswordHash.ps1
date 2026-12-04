@@ -1,4 +1,4 @@
-function ConvertTo-KickstartPasswordHash {
+function ConvertTo-AppliancePasswordHash {
     <#
     .SYNOPSIS
         Checks a password against the appliance policy and returns it as a sha512-crypt ($6$) hash

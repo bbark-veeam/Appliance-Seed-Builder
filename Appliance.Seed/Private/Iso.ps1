@@ -151,13 +151,13 @@ function Assert-KsSeedIso {
 }
 
 function Initialize-KsImapiWriter {
-    if ('KickstartSeed.ImapiStreamWriter' -as [type]) { return }
+    if ('ApplianceSeed.ImapiStreamWriter' -as [type]) { return }
     Add-Type -TypeDefinition @'
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-namespace KickstartSeed {
+namespace ApplianceSeed {
     public static class ImapiStreamWriter {
         public static void Save(object comStream, string path, long totalBytes) {
             IStream stream = (IStream)comStream;
@@ -201,7 +201,7 @@ function Write-KsImapiIso {
         $fsi.VolumeName = 'cidata'
         $fsi.Root.AddTree($Seed.Path, $false)
         $image = $fsi.CreateResultImage()
-        [KickstartSeed.ImapiStreamWriter]::Save($image.ImageStream, $OutputFile, [int64]$image.BlockSize * [int64]$image.TotalBlocks)
+        [ApplianceSeed.ImapiStreamWriter]::Save($image.ImageStream, $OutputFile, [int64]$image.BlockSize * [int64]$image.TotalBlocks)
         $done = $true
     } finally {
         if ($image) { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($image) }

@@ -1,4 +1,4 @@
-function Import-KickstartManifest {
+function Import-ApplianceManifest {
     <#
     .SYNOPSIS
         Reads a manifest CSV (one row per appliance): hostname, ip, and optional vm_name, gateway, dns, mac.
@@ -13,14 +13,14 @@ function Import-KickstartManifest {
     return [pscustomobject]@{ Source = $full; Columns = $cols; Rows = $rows }
 }
 
-function Test-KickstartFleet {
+function Test-ApplianceFleet {
     <#
     .SYNOPSIS
         Validates a manifest against a profile before anything is written.
     .DESCRIPTION
         Per host: hostname, IPv4 address in its subnet, gateway inside the subnet, DNS servers, MAC.
         Fleet-wide: unique hostname, IP, MAC and VM name, and no MAC already listed in -ExistingMacs
-        (from Import-KickstartExistingMacs). Returns Valid, Errors, Warnings and the normalized Hosts;
+        (from Import-ApplianceExistingMacs). Returns Valid, Errors, Warnings and the normalized Hosts;
         any error fails the whole run.
     #>
     [CmdletBinding()]
@@ -146,7 +146,7 @@ function Test-KickstartFleet {
     }
 }
 
-function Import-KickstartExistingMacs {
+function Import-ApplianceExistingMacs {
     <#
     .SYNOPSIS
         Reads MAC addresses already in use, exported by the operator from their own hypervisor session.

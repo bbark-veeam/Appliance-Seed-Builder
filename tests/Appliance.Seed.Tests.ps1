@@ -1,7 +1,7 @@
 BeforeAll {
-    $script:ModulePath = Join-Path (Join-Path $PSScriptRoot '..') 'Kickstart.Seed/Kickstart.Seed.psd1'
+    $script:ModulePath = Join-Path (Join-Path $PSScriptRoot '..') 'Appliance.Seed/Appliance.Seed.psd1'
     Import-Module $script:ModulePath -Force
-    $script:Examples = Join-Path (Join-Path $PSScriptRoot '..') 'Kickstart.Seed/examples'
+    $script:Examples = Join-Path (Join-Path $PSScriptRoot '..') 'Appliance.Seed/examples'
 
     function New-TestProfile {
         param([hashtable]$Override = @{})
@@ -31,7 +31,7 @@ Describe 'sha512-crypt' {
         @{ Name = 'rounds=10000, long salt'; Pw = 'Hello world!'; Salt = 'saltstringsaltstring'; Rounds = 10000
            Want = '$6$rounds=10000$saltstringsaltst$OW1/O6BYHV6BcXZu8QVeXbDWra3Oeqh0sbHbbMCVNSnCM/UrjmM0Dp8vOuZeHBy/YTBmSK6H9qs/y3RnOaw5v.' }
     ) {
-        InModuleScope Kickstart.Seed -Parameters @{ Pw = $Pw; Salt = $Salt; Rounds = $Rounds; Want = $Want } {
+        InModuleScope Appliance.Seed -Parameters @{ Pw = $Pw; Salt = $Salt; Rounds = $Rounds; Want = $Want } {
             ConvertTo-KsSha512Crypt -Password $Pw -Salt $Salt -Rounds $Rounds | Should -BeExactly $Want
         }
     }
@@ -49,7 +49,7 @@ Describe 'sha512-crypt' {
         $code = "import base64,importlib.util,sys;s=importlib.util.spec_from_file_location('h',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(m.sha512_crypt(base64.b64decode(sys.argv[3]).decode('utf-8'),sys.argv[2]))"
         $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Pw))
         $want = (& $py.Source -I -c $code $helper $salt $b64).Trim()
-        InModuleScope Kickstart.Seed -Parameters @{ Pw = $Pw; Salt = $salt; Want = $want } {
+        InModuleScope Appliance.Seed -Parameters @{ Pw = $Pw; Salt = $salt; Want = $want } {
             ConvertTo-KsSha512Crypt -Password $Pw -Salt $Salt | Should -BeExactly $Want
         }
     }
@@ -60,21 +60,21 @@ Describe 'sha512-crypt' {
         if (-not ($probe -like '$6$*')) { Set-ItResult -Skipped -Because 'this openssl has no passwd -6'; return }
         $pw = 'Lab-Test-Passw0rd!x'; $salt = 'Q9zr./AbCdEfGh12'
         $want = ($pw | & $ossl.Source passwd -6 -salt $salt -stdin).Trim()
-        InModuleScope Kickstart.Seed -Parameters @{ Pw = $pw; Salt = $salt; Want = $want } {
+        InModuleScope Appliance.Seed -Parameters @{ Pw = $pw; Salt = $salt; Want = $want } {
             ConvertTo-KsSha512Crypt -Password $Pw -Salt $Salt | Should -BeExactly $Want
         }
     }
 
     It 'uses a fresh 16-character salt every time' {
         $ss = ConvertTo-SecureString 'Lab-Test-Passw0rd!x' -AsPlainText -Force
-        $a = ConvertTo-KickstartPasswordHash -Password $ss
-        $b = ConvertTo-KickstartPasswordHash -Password $ss
+        $a = ConvertTo-AppliancePasswordHash -Password $ss
+        $b = ConvertTo-AppliancePasswordHash -Password $ss
         $a | Should -Match '^\$6\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$'
         $a | Should -Not -Be $b
     }
 
     It 'refuses a password that fails the policy' {
-        { ConvertTo-KickstartPasswordHash -Password (ConvertTo-SecureString 'short' -AsPlainText -Force) } |
+        { ConvertTo-AppliancePasswordHash -Password (ConvertTo-SecureString 'short' -AsPlainText -Force) } |
             Should -Throw '*15+ characters*'
     }
 }
@@ -89,7 +89,7 @@ Describe 'password policy' {
         @{ Pw = 'Labtestx-Passw0rd!X'; Expect = 'same class' }
         @{ Pw = 'Laaaa-Test-Pw0rd!X'; Expect = 'identical' }
     ) {
-        InModuleScope Kickstart.Seed -Parameters @{ Pw = $Pw; Expect = $Expect } {
+        InModuleScope Appliance.Seed -Parameters @{ Pw = $Pw; Expect = $Expect } {
             $errs = Test-KsPasswordPolicy $Pw
             if ($Expect -eq 'pass') { $errs.Count | Should -Be 0 } else { ($errs -join ';') | Should -BeLike "*$Expect*" }
         }
@@ -98,7 +98,7 @@ Describe 'password policy' {
 
 Describe 'generated secrets' {
     It 'generates 16-character Base32 MFA keys and GUID recovery tokens' {
-        InModuleScope Kickstart.Seed {
+        InModuleScope Appliance.Seed {
             1..20 | ForEach-Object { Test-KsBase32 (New-KsBase32Key) | Should -BeTrue }
             Test-KsGuid (New-KsRecoveryToken) | Should -BeTrue
             (New-KsBase32Key) | Should -Not -Be (New-KsBase32Key)
@@ -113,10 +113,10 @@ Describe 'MAC handling' {
         @{ In = '005056ABCDEF'; Out = '00:50:56:ab:cd:ef' }
         @{ In = '00:50:56:xx:cd:ef'; Out = $null }
     ) {
-        InModuleScope Kickstart.Seed -Parameters @{ In = $In; Out = $Out } { ConvertTo-KsMac $In | Should -Be $Out }
+        InModuleScope Appliance.Seed -Parameters @{ In = $In; Out = $Out } { ConvertTo-KsMac $In | Should -Be $Out }
     }
     It 'assigns MACs inside VMware''s manual range from the IP' {
-        InModuleScope Kickstart.Seed {
+        InModuleScope Appliance.Seed {
             Get-KsAssignedMac (ConvertTo-KsIPv4 '10.0.0.74') | Should -Be '00:50:56:00:00:4a'
             $m = Get-KsAssignedMac (ConvertTo-KsIPv4 '255.255.255.254')
             Test-KsManualVmwareMac $m | Should -BeTrue
@@ -126,7 +126,7 @@ Describe 'MAC handling' {
 
 Describe 'profile' {
     It 'loads the shipped example' {
-        $p = Import-KickstartProfile (Join-Path $script:Examples 'fleet-profile.example.json')
+        $p = Import-ApplianceProfile (Join-Path $script:Examples 'fleet-profile.example.json')
         $p.Role | Should -Be 'veeam-lhr'
         $p.MacSource | Should -Be 'assign'
     }
@@ -140,17 +140,17 @@ Describe 'profile' {
         @{ Case = 'an unknown account key'; Override = @{ veeamadmin = @{ isPasswordCrypted = $false } }; Msg = "*unknown key 'isPasswordCrypted'*" }
     ) {
         $raw = New-TestProfile $Override
-        InModuleScope Kickstart.Seed -Parameters @{ Raw = $raw; Msg = $Msg } { { ConvertTo-KsProfile -Raw $Raw } | Should -Throw $Msg }
+        InModuleScope Appliance.Seed -Parameters @{ Raw = $raw; Msg = $Msg } { { ConvertTo-KsProfile -Raw $Raw } | Should -Throw $Msg }
     }
 }
 
 Describe 'fleet validation' {
     BeforeAll {
-        $script:Prof = InModuleScope Kickstart.Seed -Parameters @{ Raw = (New-TestProfile) } { ConvertTo-KsProfile -Raw $Raw }
+        $script:Prof = InModuleScope Appliance.Seed -Parameters @{ Raw = (New-TestProfile) } { ConvertTo-KsProfile -Raw $Raw }
     }
     It 'accepts a valid manifest and fills defaults from the profile' {
         $m = New-TestManifest "hostname,ip,mac`nlhr-01,10.0.0.71,00:50:56:00:00:71`nlhr-02,10.0.0.72/24,00-50-56-00-00-72"
-        $r = Test-KickstartFleet $script:Prof $m
+        $r = Test-ApplianceFleet $script:Prof $m
         $r.Valid | Should -BeTrue
         $r.Hosts.Count | Should -Be 2
         $r.Hosts[0].Gateway | Should -Be '10.0.0.1'
@@ -170,43 +170,43 @@ Describe 'fleet validation' {
         @{ Case = 'a short-form IP'; Csv = "hostname,ip,mac`na,10.71,00:50:56:00:00:71"; Msg = '*not an IPv4*' }
         @{ Case = 'an IP that is the DNS server'; Csv = "hostname,ip,mac`na,10.0.0.3,00:50:56:00:00:71"; Msg = '*DNS server in the profile*' }
     ) {
-        $r = Test-KickstartFleet $script:Prof (New-TestManifest $Csv)
+        $r = Test-ApplianceFleet $script:Prof (New-TestManifest $Csv)
         $r.Valid | Should -BeFalse
         ($r.Errors -join "`n") | Should -BeLike $Msg
     }
     It 'warns on a non-VMware MAC' {
-        $r = Test-KickstartFleet $script:Prof (New-TestManifest "hostname,ip,mac`na,10.0.0.71,52:54:00:12:34:56")
+        $r = Test-ApplianceFleet $script:Prof (New-TestManifest "hostname,ip,mac`na,10.0.0.71,52:54:00:12:34:56")
         $r.Valid | Should -BeTrue
         ($r.Warnings -join "`n") | Should -BeLike "*outside VMware*"
     }
     Context 'assign mode' {
         BeforeAll {
-            $script:Assign = InModuleScope Kickstart.Seed -Parameters @{ Raw = (New-TestProfile @{ mac = @{ source = 'assign' } }) } { ConvertTo-KsProfile -Raw $Raw }
+            $script:Assign = InModuleScope Appliance.Seed -Parameters @{ Raw = (New-TestProfile @{ mac = @{ source = 'assign' } }) } { ConvertTo-KsProfile -Raw $Raw }
             $script:Tmp2 = Join-Path ([System.IO.Path]::GetTempPath()) ("ks-mac-" + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $script:Tmp2 | Out-Null
         }
         AfterAll { Remove-Item -LiteralPath $script:Tmp2 -Recurse -Force }
 
         It 'derives the MAC from the IP' {
-            $h = (Test-KickstartFleet $script:Assign (New-TestManifest "hostname,ip`na,10.0.0.74")).Hosts[0]
+            $h = (Test-ApplianceFleet $script:Assign (New-TestManifest "hostname,ip`na,10.0.0.74")).Hosts[0]
             $h.Mac | Should -Be '00:50:56:00:00:4a'
             $h.MacSource | Should -Be 'derived'
         }
         It 'takes a mac column value as an override for that row only' {
-            $r = Test-KickstartFleet $script:Assign (New-TestManifest "hostname,ip,mac`na,10.0.0.74,00:50:56:00:01:74`nb,10.0.0.75,")
+            $r = Test-ApplianceFleet $script:Assign (New-TestManifest "hostname,ip,mac`na,10.0.0.74,00:50:56:00:01:74`nb,10.0.0.75,")
             $r.Valid | Should -BeTrue
             $r.Hosts[0].Mac | Should -Be '00:50:56:00:01:74'; $r.Hosts[0].MacSource | Should -Be 'override'
             $r.Hosts[1].MacSource | Should -Be 'derived'
         }
         It 'warns when an override is outside the ESXi manual range' {
-            $r = Test-KickstartFleet $script:Assign (New-TestManifest "hostname,ip,mac`na,10.0.0.74,00:50:56:80:00:01")
+            $r = Test-ApplianceFleet $script:Assign (New-TestManifest "hostname,ip,mac`na,10.0.0.74,00:50:56:80:00:01")
             ($r.Warnings -join "`n") | Should -BeLike '*will not accept it as a Manual MAC*'
         }
         It 'flags a derived MAC that is already in use (PowerCLI CSV export)' {
             $csv = Join-Path $script:Tmp2 'existing.csv'
             @('"Parent","Name","MacAddress"', '"old-vm","Network adapter 1","00:50:56:00:00:4A"') | Set-Content -LiteralPath $csv
-            $existing = Import-KickstartExistingMacs $csv
-            $r = Test-KickstartFleet $script:Assign (New-TestManifest "hostname,ip`na,10.0.0.74`nb,10.0.0.75") -ExistingMacs $existing
+            $existing = Import-ApplianceExistingMacs $csv
+            $r = Test-ApplianceFleet $script:Assign (New-TestManifest "hostname,ip`na,10.0.0.74`nb,10.0.0.75") -ExistingMacs $existing
             $r.Valid | Should -BeFalse
             ($r.Errors -join "`n") | Should -BeLike '*00:50:56:00:00:4a is already in use (in use by old-vm / Network adapter 1)*'
             $r.MacsCheckedAgainstExisting | Should -BeTrue
@@ -214,16 +214,16 @@ Describe 'fleet validation' {
         It 'clears the conflict with an override' {
             $txt = Join-Path $script:Tmp2 'existing.txt'
             @('# exported', '00:50:56:00:00:4a') | Set-Content -LiteralPath $txt
-            $r = Test-KickstartFleet $script:Assign (New-TestManifest "hostname,ip,mac`na,10.0.0.74,00:50:56:00:01:4a") -ExistingMacs (Import-KickstartExistingMacs $txt)
+            $r = Test-ApplianceFleet $script:Assign (New-TestManifest "hostname,ip,mac`na,10.0.0.74,00:50:56:00:01:4a") -ExistingMacs (Import-ApplianceExistingMacs $txt)
             $r.Valid | Should -BeTrue
         }
         It 'reports when no existing-MAC list was given' {
-            (Test-KickstartFleet $script:Assign (New-TestManifest "hostname,ip`na,10.0.0.74")).MacsCheckedAgainstExisting | Should -BeFalse
+            (Test-ApplianceFleet $script:Assign (New-TestManifest "hostname,ip`na,10.0.0.74")).MacsCheckedAgainstExisting | Should -BeFalse
         }
         It 'refuses an unreadable existing-MAC file' {
             $bad = Join-Path $script:Tmp2 'bad.txt'
             @('00:50:56:00:00:4a', 'not-a-mac') | Set-Content -LiteralPath $bad
-            { Import-KickstartExistingMacs $bad } | Should -Throw '*unreadable*'
+            { Import-ApplianceExistingMacs $bad } | Should -Throw '*unreadable*'
         }
     }
 }
@@ -242,7 +242,7 @@ Describe 'output folders' {
             [Environment]::CurrentDirectory = [System.IO.Path]::GetTempPath()
             Push-Location $here
             try {
-                $got = InModuleScope Kickstart.Seed { Resolve-KsPath 'out' }
+                $got = InModuleScope Appliance.Seed { Resolve-KsPath 'out' }
                 $got | Should -Be ([System.IO.Path]::GetFullPath((Join-Path $here 'out')))
             } finally { Pop-Location }
         } finally { [Environment]::CurrentDirectory = $saved }
@@ -252,10 +252,10 @@ Describe 'output folders' {
         @{ Case = 'a WSL path'; P = '\\wsl.localhost\Ubuntu\home'; Msg = '*network or WSL*' }
         @{ Case = 'a non-file-system provider'; P = 'Env:\seeds'; Msg = '*not a file-system path*' }
     ) {
-        InModuleScope Kickstart.Seed -Parameters @{ P = $P; Msg = $Msg } { { Resolve-KsPath $P } | Should -Throw $Msg }
+        InModuleScope Appliance.Seed -Parameters @{ P = $P; Msg = $Msg } { { Resolve-KsPath $P } | Should -Throw $Msg }
     }
     It 'refuses a drive root, a system folder and the kit folder' {
-        InModuleScope Kickstart.Seed {
+        InModuleScope Appliance.Seed {
             { Assert-KsSafeOutputRoot ([System.IO.Path]::GetPathRoot((Get-Location).ProviderPath)) } | Should -Throw '*drive root*'
             $sys = @(Get-KsProtectedRoots)[0]
             { Assert-KsSafeOutputRoot (Join-Path $sys 'seeds') } | Should -Throw '*system folder*'
@@ -264,7 +264,7 @@ Describe 'output folders' {
     }
     It 'creates a new, private run folder and never reuses one' {
         $t = [datetime]'2026-12-02T20:00:00Z'
-        $f = InModuleScope Kickstart.Seed -Parameters @{ Root = $script:Tmp; T = $t } { New-KsRunFolder -OutputPath $Root -Name 'lab' -Timestamp $T }
+        $f = InModuleScope Appliance.Seed -Parameters @{ Root = $script:Tmp; T = $t } { New-KsRunFolder -OutputPath $Root -Name 'lab' -Timestamp $T }
         $f.Run | Should -BeLike '*20261202-*-lab'
         Test-Path $f.Seeds | Should -BeTrue
         Test-Path $f.Iso | Should -BeTrue
@@ -281,7 +281,7 @@ Describe 'output folders' {
         } else {
             [System.IO.File]::GetUnixFileMode($f.Run) | Should -Be ([System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
         }
-        { InModuleScope Kickstart.Seed -Parameters @{ Root = $script:Tmp; T = $t } { New-KsRunFolder -OutputPath $Root -Name 'lab' -Timestamp $T } } |
+        { InModuleScope Appliance.Seed -Parameters @{ Root = $script:Tmp; T = $t } { New-KsRunFolder -OutputPath $Root -Name 'lab' -Timestamp $T } } |
             Should -Throw '*already exists*'
     }
 }
@@ -333,7 +333,7 @@ Describe 'seed ISO' {
 
     It 'accepts a valid seed folder' {
         $d = New-TestSeed 'ok'
-        $s = InModuleScope Kickstart.Seed -Parameters @{ D = $d } { Test-KsSeedFolder $D }
+        $s = InModuleScope Appliance.Seed -Parameters @{ D = $d } { Test-KsSeedFolder $D }
         $s.Files | Should -Be @('meta-data', 'user-data', 'veeam-proxy-autoinstall.json')
         $s.Warnings.Count | Should -Be 0
     }
@@ -350,16 +350,16 @@ Describe 'seed ISO' {
         @{ Case = 'invalid autoinstall JSON'; Files = @{ 'veeam-proxy-autoinstall.json' = '{nope' }; Msg = '*not valid JSON*' }
     ) {
         $d = New-TestSeed ('bad-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) $Files
-        InModuleScope Kickstart.Seed -Parameters @{ D = $d; Msg = $Msg } { { Test-KsSeedFolder $D } | Should -Throw $Msg }
+        InModuleScope Appliance.Seed -Parameters @{ D = $d; Msg = $Msg } { { Test-KsSeedFolder $D } | Should -Throw $Msg }
     }
     It 'refuses a seed folder with a sub-folder' {
         $d = New-TestSeed 'subdir'
         New-Item -ItemType Directory -Path (Join-Path $d 'extra') | Out-Null
-        InModuleScope Kickstart.Seed -Parameters @{ D = $d } { { Test-KsSeedFolder $D } | Should -Throw '*sub-folders*extra*' }
+        InModuleScope Appliance.Seed -Parameters @{ D = $d } { { Test-KsSeedFolder $D } | Should -Throw '*sub-folders*extra*' }
     }
     It 'warns on CRLF line endings' {
         $d = New-TestSeed 'crlf' @{ 'meta-data' = "instance-id: x`r`nlocal-hostname: x`r`n" }
-        $s = InModuleScope Kickstart.Seed -Parameters @{ D = $d } { Test-KsSeedFolder $D }
+        $s = InModuleScope Appliance.Seed -Parameters @{ D = $d } { Test-KsSeedFolder $D }
         $s.Warnings | Should -BeLike '*meta-data*CRLF*'
     }
 
@@ -368,7 +368,7 @@ Describe 'seed ISO' {
             $d = New-TestSeed 'ref-ok'
             $iso = Join-Path $script:IsoTmp 'ref-ok.iso'
             New-RefIso $d $iso
-            $img = InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) }
+            $img = InModuleScope Appliance.Seed -Parameters @{ D = $d; I = $iso } { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) }
             $img.JolietVolumeId | Should -BeExactly 'cidata'
             @($img.Files | ForEach-Object Name) | Should -Be @('meta-data', 'user-data', 'veeam-proxy-autoinstall.json')
         }
@@ -377,7 +377,7 @@ Describe 'seed ISO' {
             $iso = Join-Path $script:IsoTmp 'ref-changed.iso'
             New-RefIso $d $iso
             [System.IO.File]::WriteAllText((Join-Path $d 'meta-data'), "instance-id: other`nlocal-hostname: x`n")
-            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+            InModuleScope Appliance.Seed -Parameters @{ D = $d; I = $iso } {
                 { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*meta-data differs*'
             }
         }
@@ -385,7 +385,7 @@ Describe 'seed ISO' {
             $d = New-TestSeed 'ref-nojoliet'
             $iso = Join-Path $script:IsoTmp 'ref-nojoliet.iso'
             New-RefIso $d $iso -NoJoliet
-            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+            InModuleScope Appliance.Seed -Parameters @{ D = $d; I = $iso } {
                 { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*no Joliet*'
             }
         }
@@ -393,7 +393,7 @@ Describe 'seed ISO' {
             $d = New-TestSeed 'ref-label'
             $iso = Join-Path $script:IsoTmp 'ref-label.iso'
             New-RefIso $d $iso -Label 'config2'
-            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+            InModuleScope Appliance.Seed -Parameters @{ D = $d; I = $iso } {
                 { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*not CIDATA*'
             }
         }
@@ -402,7 +402,7 @@ Describe 'seed ISO' {
             $iso = Join-Path $script:IsoTmp 'ref-extra.iso'
             New-RefIso $d $iso
             Remove-Item -LiteralPath (Join-Path $d 'network-config')
-            InModuleScope Kickstart.Seed -Parameters @{ D = $d; I = $iso } {
+            InModuleScope Appliance.Seed -Parameters @{ D = $d; I = $iso } {
                 { Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D) } | Should -Throw '*unexpected entries*network-config*'
             }
         }
@@ -412,7 +412,7 @@ Describe 'seed ISO' {
         It 'builds a verified, private cidata ISO' {
             $d = New-TestSeed 'imapi-ok' @{ 'network-config' = "version: 2`n" }
             $out = Join-Path $script:IsoTmp 'imapi-ok-seed.iso'
-            $r = New-KickstartSeedIso -Path $d -OutputPath $out
+            $r = New-ApplianceSeedIso -Path $d -OutputPath $out
             $r.Path | Should -Be $out
             $r.JolietVolumeId | Should -BeExactly 'cidata'
             $r.PrimaryVolumeId | Should -Be 'CIDATA'
@@ -425,15 +425,15 @@ Describe 'seed ISO' {
         }
         It 'builds with the UDF bridge too' {
             $d = New-TestSeed 'imapi-udf'
-            $r = New-KickstartSeedIso -Path $d -OutputPath (Join-Path $script:IsoTmp 'imapi-udf-seed.iso') -FileSystem Iso9660JolietUdf
+            $r = New-ApplianceSeedIso -Path $d -OutputPath (Join-Path $script:IsoTmp 'imapi-udf-seed.iso') -FileSystem Iso9660JolietUdf
             $r.JolietVolumeId | Should -BeExactly 'cidata'
         }
         It 'never overwrites without -Force' {
             $d = New-TestSeed 'imapi-force'
             $out = Join-Path $script:IsoTmp 'imapi-force-seed.iso'
-            $null = New-KickstartSeedIso -Path $d -OutputPath $out
-            { New-KickstartSeedIso -Path $d -OutputPath $out } | Should -Throw '*already exists*'
-            (New-KickstartSeedIso -Path $d -OutputPath $out -Force).Path | Should -Be $out
+            $null = New-ApplianceSeedIso -Path $d -OutputPath $out
+            { New-ApplianceSeedIso -Path $d -OutputPath $out } | Should -Throw '*already exists*'
+            (New-ApplianceSeedIso -Path $d -OutputPath $out -Force).Path | Should -Be $out
         }
         It 'refuses <Case>' -TestCases @(
             @{ Case = 'an output not ending in .iso'; Out = 'seed.img'; Msg = '*must end in .iso*' }
@@ -442,22 +442,22 @@ Describe 'seed ISO' {
         ) {
             $d = New-TestSeed ('imapi-ref-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
             $o = if ($Out -eq '<seed>') { Join-Path $d 'x-seed.iso' } else { Join-Path $script:IsoTmp $Out }
-            { New-KickstartSeedIso -Path $d -OutputPath $o } | Should -Throw $Msg
+            { New-ApplianceSeedIso -Path $d -OutputPath $o } | Should -Throw $Msg
             Test-Path -LiteralPath $o | Should -BeFalse
         }
         It 'refuses an output in the kit folder' {
             $d = New-TestSeed 'imapi-kit'
-            $kit = InModuleScope Kickstart.Seed { $script:KsKitRoot }
-            { New-KickstartSeedIso -Path $d -OutputPath (Join-Path $kit 'x-seed.iso') } | Should -Throw '*kit folder*'
+            $kit = InModuleScope Appliance.Seed { $script:KsKitRoot }
+            { New-ApplianceSeedIso -Path $d -OutputPath (Join-Path $kit 'x-seed.iso') } | Should -Throw '*kit folder*'
         }
     }
 
     Context 'building off Windows' -Skip:$OnWindowsHost {
         It 'checks the seed folder, then says IMAPI2 needs Windows' {
             $d = New-TestSeed 'offwin'
-            { New-KickstartSeedIso -Path $d -OutputPath (Join-Path $script:IsoTmp 'offwin-seed.iso') } | Should -Throw '*needs Windows*'
+            { New-ApplianceSeedIso -Path $d -OutputPath (Join-Path $script:IsoTmp 'offwin-seed.iso') } | Should -Throw '*needs Windows*'
             $bad = New-TestSeed 'offwin-bad' @{ 'secrets.json' = '{}' }
-            { New-KickstartSeedIso -Path $bad -OutputPath (Join-Path $script:IsoTmp 'offwin-bad-seed.iso') } | Should -Throw '*do not belong*'
+            { New-ApplianceSeedIso -Path $bad -OutputPath (Join-Path $script:IsoTmp 'offwin-bad-seed.iso') } | Should -Throw '*do not belong*'
         }
     }
 }
@@ -472,8 +472,8 @@ Describe 'seed generation' {
         $script:SoSs = ConvertTo-SecureString $script:SoPw -AsPlainText -Force
         $script:Host1 = [pscustomobject]@{ Hostname = 'repo-01'; Address = '10.0.0.74'; PrefixLength = 24; Gateway = '10.0.0.1'; Dns = @('10.0.0.3', '10.0.0.4'); Mac = '00:50:56:00:00:4a' }
         $script:Sec = [pscustomobject]@{ VeeamAdminMfa = 'JBSWY3DPEHPK3PXQ'; VeeamSoMfa = 'KRSXG5DJNZTQ2345'; RecoveryToken = '11111111-2222-3333-4444-555555555555' }
-        function Get-TestHash { param([string]$Pw) InModuleScope Kickstart.Seed -Parameters @{ Pw = $Pw } { ConvertTo-KsSha512Crypt -Password $Pw -Salt (New-KsCryptSalt) } }
-        function New-ProfileObj { param([hashtable]$Override = @{}) InModuleScope Kickstart.Seed -Parameters @{ R = (New-TestProfile $Override) } { ConvertTo-KsProfile $R } }
+        function Get-TestHash { param([string]$Pw) InModuleScope Appliance.Seed -Parameters @{ Pw = $Pw } { ConvertTo-KsSha512Crypt -Password $Pw -Salt (New-KsCryptSalt) } }
+        function New-ProfileObj { param([hashtable]$Override = @{}) InModuleScope Appliance.Seed -Parameters @{ R = (New-TestProfile $Override) } { ConvertTo-KsProfile $R } }
         function Write-TestInputs {
             param([string]$Name, [hashtable]$Override = @{}, [string]$Csv = "hostname,ip,mac`nrepo-01,10.0.0.74,00:50:56:00:00:4a`nrepo-02,10.0.0.75,00:50:56:00:00:4b`n")
             $d = Join-Path $script:GenTmp $Name
@@ -490,23 +490,23 @@ Describe 'seed generation' {
 
     Context 'JSON writer' {
         It 'writes Python json.dumps(indent=2) form' {
-            $got = InModuleScope Kickstart.Seed { ConvertTo-KsJson ([ordered]@{ a = 'x'; b = @('1', '2'); c = [ordered]@{}; d = @(); e = $true; f = 5; g = $null }) }
+            $got = InModuleScope Appliance.Seed { ConvertTo-KsJson ([ordered]@{ a = 'x'; b = @('1', '2'); c = [ordered]@{}; d = @(); e = $true; f = 5; g = $null }) }
             $got | Should -BeExactly "{`n  `"a`": `"x`",`n  `"b`": [`n    `"1`",`n    `"2`"`n  ],`n  `"c`": {},`n  `"d`": [],`n  `"e`": true,`n  `"f`": 5,`n  `"g`": null`n}"
         }
         It 'escapes quotes, backslashes, control and non-ASCII characters' {
-            $got = InModuleScope Kickstart.Seed { ConvertTo-KsJsonString ("q`"b\n`n" + [char]1 + [char]0xE9) }
+            $got = InModuleScope Appliance.Seed { ConvertTo-KsJsonString ("q`"b\n`n" + [char]1 + [char]0xE9) }
             $got | Should -BeExactly ('"q\"b\\n\n\u0001' + '\' + 'u00e9"')
             ($got | ConvertFrom-Json) | Should -BeExactly ("q`"b\n`n" + [char]1 + [char]0xE9)
         }
         It 'refuses an unsupported type' {
-            InModuleScope Kickstart.Seed { { ConvertTo-KsJson ([datetime]::UtcNow) } | Should -Throw '*unsupported type*' }
+            InModuleScope Appliance.Seed { { ConvertTo-KsJson ([datetime]::UtcNow) } | Should -Throw '*unsupported type*' }
         }
     }
 
     Context 'answer file' {
         It 'carries the MFA key for a permanent password and isTempPassword for a temporary one' {
             $p = New-ProfileObj @{ veeamadmin = @{ isMfaEnabled = $true; isTempPassword = $false }; veeamso = @{ isEnabled = $true; isTempPassword = $true } }
-            $a = InModuleScope Kickstart.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } {
+            $a = InModuleScope Appliance.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } {
                 New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec
             }
             @($a['veeamadmin'].Keys) | Should -Be @('password', 'isPasswordCrypted', 'mfaSecretKey', 'isMfaEnabled')
@@ -515,18 +515,18 @@ Describe 'seed generation' {
         }
         It 'writes a disabled veeamso as isEnabled false only' {
             $p = New-ProfileObj @{ role = 'vbproxy'; veeamso = @{ isEnabled = $false } }
-            $a = InModuleScope Kickstart.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -Secrets $Sec }
+            $a = InModuleScope Appliance.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -Secrets $Sec }
             @($a['veeamso'].Keys) | Should -Be @('isEnabled')
             $a['veeamso']['isEnabled'] | Should -BeFalse
         }
         It 'adds ntp strict false only when runSync is off' {
-            $off = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
+            $off = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
             $off['ntp']['strict'] | Should -BeFalse
-            $on = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj @{ ntp = @{ servers = @('ntp.example.com'); runSync = $true } }); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
+            $on = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj @{ ntp = @{ servers = @('ntp.example.com'); runSync = $true } }); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
             $on['ntp'].Contains('strict') | Should -BeFalse
         }
         It 'refuses a password that is not a hash' {
-            InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj); Sec = $script:Sec } {
+            InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj); Sec = $script:Sec } {
                 { New-KsAnswerFile -KsProfile $P -AdminHash 'Lab-Test-Passw0rd!x' -SoHash 'x' -Secrets $Sec } | Should -Throw '*not a sha512-crypt hash*'
             }
         }
@@ -536,15 +536,15 @@ Describe 'seed generation' {
             @{ Case = 'a disabled account with a password'; Body = '{"veeamadmin": {"password": "$6$abcdefgh$' + ('a' * 86) + '", "isPasswordCrypted": true}, "veeamso": {"isEnabled": false, "password": "x"}}'; Msg = '*disabled but carries a password*' }
         ) {
             $ud = "#cloud-config`nwrite_files:`n  - path: /x`n    permissions: '0600'`n    content: |`n      $Body`n"
-            InModuleScope Kickstart.Seed -Parameters @{ Ud = $ud; Msg = $Msg } { { Assert-KsUserDataSafe $Ud } | Should -Throw $Msg }
+            InModuleScope Appliance.Seed -Parameters @{ Ud = $ud; Msg = $Msg } { { Assert-KsUserDataSafe $Ud } | Should -Throw $Msg }
         }
         It 'writes the expected network-config' {
-            $nc = InModuleScope Kickstart.Seed -Parameters @{ H = $script:Host1 } { ConvertTo-KsNetworkConfig $H }
+            $nc = InModuleScope Appliance.Seed -Parameters @{ H = $script:Host1 } { ConvertTo-KsNetworkConfig $H }
             $nc | Should -BeExactly "version: 2`nethernets:`n  nic0:`n    match:`n      macaddress: `"00:50:56:00:00:4a`"`n    addresses: [10.0.0.74/24]`n    routes:`n      - to: 0.0.0.0/0`n        via: 10.0.0.1`n    nameservers:`n      addresses: [10.0.0.3, 10.0.0.4]`n"
         }
         It 'loads a profile that leaves the optional keys out' {
             $raw = '{"schemaVersion":1,"name":"min","product":"via","role":"vbproxy","network":{"prefixLength":24,"gateway":"10.0.0.1","dns":["10.0.0.3"]},"veeamadmin":{},"veeamso":{}}' | ConvertFrom-Json
-            $p = InModuleScope Kickstart.Seed -Parameters @{ R = $raw } { ConvertTo-KsProfile $R }
+            $p = InModuleScope Appliance.Seed -Parameters @{ R = $raw } { ConvertTo-KsProfile $R }
             $p.MacSource | Should -Be 'manifest'
             $p.Ntp | Should -BeNullOrEmpty
             $p.Network.DnsSuffix | Should -Be ''
@@ -566,7 +566,7 @@ Describe 'seed generation' {
         try { & $py.Source -I $helper (Join-Path $d 'params.json') --out (Join-Path $d 'py') --no-iso | Out-Null }
         finally { foreach ($k in $envs.Keys) { Remove-Item "env:$k" } }
         $p = New-ProfileObj @{ veeamadmin = @{ isMfaEnabled = $true; isTempPassword = $false } }
-        $files = InModuleScope Kickstart.Seed -Parameters @{ P = $p; H = $script:Host1; Sec = $script:Sec; A = (Get-TestHash 'a'); S = (Get-TestHash 'b') } {
+        $files = InModuleScope Appliance.Seed -Parameters @{ P = $p; H = $script:Host1; Sec = $script:Sec; A = (Get-TestHash 'a'); S = (Get-TestHash 'b') } {
             New-KsSeedFiles -KsProfile $P -HostEntry $H -AdminHash $A -SoHash $S -Secrets $Sec -Stamp 'STAMP'
         }
         foreach ($name in $files.Keys) {
@@ -578,20 +578,20 @@ Describe 'seed generation' {
 
     Context 'secrets' {
         It 'generates only what the profile needs, with distinct MFA keys' {
-            $s = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj) } { Get-KsRunSecrets -KsProfile $P }
+            $s = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj) } { Get-KsRunSecrets -KsProfile $P }
             $s.VeeamAdminMfa | Should -Match '^[A-Z2-7]{16}$'
             $s.VeeamSoMfa | Should -Match '^[A-Z2-7]{16}$'
             $s.VeeamAdminMfa | Should -Not -Be $s.VeeamSoMfa
-            $t = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj @{ veeamadmin = @{ isTempPassword = $true }; veeamso = @{ isEnabled = $true; isTempPassword = $true } }) } { Get-KsRunSecrets -KsProfile $P }
+            $t = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj @{ veeamadmin = @{ isTempPassword = $true }; veeamso = @{ isEnabled = $true; isTempPassword = $true } }) } { Get-KsRunSecrets -KsProfile $P }
             $t.VeeamAdminMfa | Should -BeNullOrEmpty
             $t.VeeamSoMfa | Should -BeNullOrEmpty
             $t.RecoveryToken | Should -Match '^[0-9A-F-]{36}$'
         }
         It 'reads back the secrets file it writes' {
             $f = Join-Path $script:GenTmp 'roundtrip-secrets.json'
-            $text = InModuleScope Kickstart.Seed -Parameters @{ Sec = $script:Sec } { ConvertTo-KsSecretsJson -Secrets $Sec -ProfileName 'x' -BuiltUtc 'now' }
+            $text = InModuleScope Appliance.Seed -Parameters @{ Sec = $script:Sec } { ConvertTo-KsSecretsJson -Secrets $Sec -ProfileName 'x' -BuiltUtc 'now' }
             [System.IO.File]::WriteAllText($f, $text)
-            $s = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj); F = $f } { Get-KsRunSecrets -KsProfile $P -Path $F }
+            $s = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj); F = $f } { Get-KsRunSecrets -KsProfile $P -Path $F }
             $s.VeeamAdminMfa | Should -Be $script:Sec.VeeamAdminMfa
             $s.VeeamSoMfa | Should -Be $script:Sec.VeeamSoMfa
             $s.RecoveryToken | Should -Be $script:Sec.RecoveryToken
@@ -607,14 +607,14 @@ Describe 'seed generation' {
             $f = Join-Path $script:GenTmp ("bad-secrets-" + [guid]::NewGuid().ToString('N') + '.json')
             [System.IO.File]::WriteAllText($f, $Json)
             $over = if ($Temp) { @{ veeamadmin = @{ isTempPassword = $true } } } else { @{} }
-            InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj $over); F = $f; Msg = $Msg } { { Get-KsRunSecrets -KsProfile $P -Path $F } | Should -Throw $Msg }
+            InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj $over); F = $f; Msg = $Msg } { { Get-KsRunSecrets -KsProfile $P -Path $F } | Should -Throw $Msg }
         }
     }
 
-    Context 'New-KickstartSeeds' {
+    Context 'New-ApplianceSeeds' {
         It 'writes a complete run with no plaintext password anywhere' {
             $in = Write-TestInputs 'full'
-            $r = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
+            $r = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
             foreach ($f in 'run-report.txt', 'hosts.csv', 'dns-records.csv', 'New-DnsRecords.ps1', 'secrets.json') { Test-Path (Join-Path $r.RunFolder $f) | Should -BeTrue -Because $f }
             foreach ($h in 'repo-01', 'repo-02') {
                 @(Get-ChildItem (Join-Path (Join-Path $r.RunFolder 'seeds') $h) | ForEach-Object Name | Sort-Object) | Should -Be @('meta-data', 'network-config', 'user-data', 'veeam-proxy-autoinstall.json')
@@ -640,9 +640,9 @@ Describe 'seed generation' {
         }
         It 'reuses the MFA keys and recovery token from an earlier run' {
             $in = Write-TestInputs 'reuse'
-            $first = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
+            $first = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
             Start-Sleep -Seconds 1
-            $second = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso -SecretsPath $first.SecretsFile
+            $second = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso -SecretsPath $first.SecretsFile
             $a = Get-Content $first.SecretsFile -Raw | ConvertFrom-Json
             $b = Get-Content $second.SecretsFile -Raw | ConvertFrom-Json
             $b.veeamadmin.mfaSecretKey | Should -Be $a.veeamadmin.mfaSecretKey
@@ -657,34 +657,34 @@ Describe 'seed generation' {
             $args1 = @{ Name = ('none-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
             if ($Csv) { $args1.Csv = $Csv }
             $in = Write-TestInputs @args1
-            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -NoIso `
+            { New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -NoIso `
                 -VeeamAdminPassword (ConvertTo-SecureString $Admin -AsPlainText -Force) -VeeamSoPassword (ConvertTo-SecureString $So -AsPlainText -Force) } | Should -Throw $Msg
             Test-Path $in.Out | Should -BeFalse
         }
         It 'refuses -VeeamSoPassword when veeamso is disabled' {
             $in = Write-TestInputs 'so-off' @{ role = 'vbproxy'; veeamso = @{ isEnabled = $false } }
-            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso } | Should -Throw '*veeamso is disabled*'
-            $r = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -NoIso
+            { New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso } | Should -Throw '*veeamso is disabled*'
+            $r = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -NoIso
             (Get-Content (Join-Path $r.RunFolder 'secrets.json') -Raw | ConvertFrom-Json).PSObject.Properties.Name | Should -Not -Contain 'veeamso'
         }
         It 'removes the run folder when a step fails part-way' {
             $in = Write-TestInputs 'midfail'
-            Mock -ModuleName Kickstart.Seed Format-KsRunReport { throw 'report failed' }
-            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso } | Should -Throw '*report failed*'
+            Mock -ModuleName Appliance.Seed Format-KsRunReport { throw 'report failed' }
+            { New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso } | Should -Throw '*report failed*'
             @(Get-ChildItem $in.Out -Force).Count | Should -Be 0
         }
         It 'needs -NoIso off Windows, before writing anything' -Skip:$OnWindowsHost {
             $in = Write-TestInputs 'offwin-run'
-            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs } | Should -Throw '*needs Windows*'
+            { New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs } | Should -Throw '*needs Windows*'
             Test-Path $in.Out | Should -BeFalse
         }
         It 'builds a verified seed ISO per host on Windows' -Skip:(-not $OnWindowsHost) {
             $in = Write-TestInputs 'win-iso'
-            $r = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs
+            $r = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs
             @($r.Hosts | ForEach-Object IsoName) | Should -Be @('repo-01-seed.iso', 'repo-02-seed.iso')
             foreach ($h in $r.Hosts) {
                 $iso = Join-Path (Join-Path $r.RunFolder 'iso') $h.IsoName
-                $img = InModuleScope Kickstart.Seed -Parameters @{ I = $iso } { Read-KsIsoImage $I }
+                $img = InModuleScope Appliance.Seed -Parameters @{ I = $iso } { Read-KsIsoImage $I }
                 $img.JolietVolumeId | Should -BeExactly 'cidata'
                 @($img.Files | ForEach-Object Name | Sort-Object) | Should -Be @('meta-data', 'network-config', 'user-data', 'veeam-proxy-autoinstall.json')
             }
