@@ -295,9 +295,10 @@ $script:HeaderAliases = @{
 }
 
 function Invoke-GridPaste {
-    $text = [System.Windows.Forms.Clipboard]::GetText()
-    if ([string]::IsNullOrWhiteSpace($text)) { return }
-    $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
+    param([string]$Text)
+    if (-not $PSBoundParameters.ContainsKey('Text')) { $Text = [System.Windows.Forms.Clipboard]::GetText() }
+    if ([string]::IsNullOrWhiteSpace($Text)) { return }
+    $lines = @($Text -split "`r`n|`r|`n" | Where-Object { $_.Trim() })
     if ($lines.Count -eq 0) { return }
     $sep = if ($lines[0].Contains("`t")) { "`t" } else { ',' }
     $cells = { param([string]$Line) @($Line.Split($sep) | ForEach-Object { $_.Trim().Trim('"') }) }
@@ -630,6 +631,23 @@ $grid.Add_KeyDown({
         $e.Handled = $true
     }
 })
+$script:HookedEditors = New-Object System.Collections.Generic.List[object]
+$grid.Add_EditingControlShowing({
+    param($s, $e)
+    $ed = $e.Control
+    if ($script:HookedEditors.Contains($ed)) { return }
+    $script:HookedEditors.Add($ed)
+    $ed.Add_KeyDown({
+        param($s2, $e2)
+        $isPaste = ($e2.Control -and $e2.KeyCode -eq 'V') -or ($e2.Shift -and $e2.KeyCode -eq 'Insert')
+        if (-not $isPaste) { return }
+        $t = [System.Windows.Forms.Clipboard]::GetText()
+        if ($t -notmatch "[`t`r`n]") { return }
+        $e2.SuppressKeyPress = $true; $e2.Handled = $true
+        $grid.CancelEdit(); [void]$grid.EndEdit()
+        Invoke-GridPaste -Text $t
+    })
+})
 $grid.Add_CellValueChanged({ param($s, $e) if ($e.RowIndex -ge 0 -and $script:EditCols -contains $grid.Columns[$e.ColumnIndex].Name) { $grid.Rows[$e.RowIndex].Cells['check'].Value = $null; $grid.Rows[$e.RowIndex].Cells['use'].Value = $null } })
 $form.Add_FormClosing({
     param($s, $e)
@@ -673,6 +691,15 @@ if ($SelfTest) {
     if ($p.Role -ne 'veeam-lhr' -or $p.VeeamSo.IsEnabled -or -not $p.VeeamAdmin.IsMfaEnabled) { $fail.Add('profile from the form is wrong') }
     $rows = Get-GridRows
     if (@($rows).Count -ne 2 -or $rows[1].vm_name -ne 'vm-b') { $fail.Add('grid rows read back wrong') }
+    $grid.Rows.Clear()
+    Invoke-GridPaste -Text "hostname`tip`tvm_name`r`nproxy-c`t10.0.0.80`tvm-c`rproxy-d`t10.0.0.81`t`n"
+    $rows = Get-GridRows
+    if (@($rows).Count -ne 2 -or $rows[0].hostname -ne 'proxy-c' -or $rows[0].ip -ne '10.0.0.80' -or $rows[0].vm_name -ne 'vm-c' -or $rows[1].hostname -ne 'proxy-d') { $fail.Add('paste with a header row went into the wrong cells') }
+    $grid.Rows.Clear()
+    $grid.CurrentCell = $grid.Rows[0].Cells['vm_name']
+    Invoke-GridPaste -Text "vm-e`tproxy-e`t10.0.0.82`r`nvm-f`tproxy-f`t10.0.0.83"
+    $rows = Get-GridRows
+    if (@($rows).Count -ne 2 -or $rows[1].vm_name -ne 'vm-f' -or $rows[1].hostname -ne 'proxy-f' -or $rows[1].ip -ne '10.0.0.83') { $fail.Add('paste without a header went into the wrong cells') }
     foreach ($t in $txtAdminPw, $txtAdminPw2, $txtSoPw, $txtSoPw2) { $t.Clear() }
     $form.Dispose()
     if ($fail.Count) { foreach ($f in $fail) { Write-Output "SELFTEST FAIL: $f" }; exit 1 }
