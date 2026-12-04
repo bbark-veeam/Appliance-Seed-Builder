@@ -65,8 +65,18 @@ Download the kit zip only from this project's GitHub **Releases** page. Each rel
 (Get-FileHash .\Veeam-Appliance-Seed-Builder-<version>.zip -Algorithm SHA256).Hash
 ```
 
-Compare the result with the value in the `.sha256` file. Then right-click the zip,
-**Properties**, tick **Unblock**, and extract it to a local folder (not a network share).
+Compare the result with the value in the `.sha256` file.
+
+The checksum proves the file is intact. To also prove where it came from (built by this
+project's GitHub Actions release workflow, not swapped), each release carries a signed
+build-provenance attestation. Verify it with the GitHub CLI ([`gh`](https://cli.github.com/)):
+
+```powershell
+gh attestation verify .\Veeam-Appliance-Seed-Builder-<version>.zip --repo bbark-veeam/Appliance-Seed-Builder
+```
+
+Then right-click the zip, **Properties**, tick **Unblock**, and extract it to a local folder
+(not a network share).
 
 The kit contains:
 
