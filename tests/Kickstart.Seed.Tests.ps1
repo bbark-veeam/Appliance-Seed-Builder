@@ -461,3 +461,234 @@ Describe 'seed ISO' {
         }
     }
 }
+
+Describe 'seed generation' {
+    BeforeAll {
+        $script:GenTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ks-gen-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:GenTmp | Out-Null
+        $script:AdminPw = 'Lab-Test-Passw0rd!x'
+        $script:SoPw = 'Other-Passw0rd!yZq'
+        $script:AdminSs = ConvertTo-SecureString $script:AdminPw -AsPlainText -Force
+        $script:SoSs = ConvertTo-SecureString $script:SoPw -AsPlainText -Force
+        $script:Host1 = [pscustomobject]@{ Hostname = 'repo-01'; Address = '10.0.0.74'; PrefixLength = 24; Gateway = '10.0.0.1'; Dns = @('10.0.0.3', '10.0.0.4'); Mac = '00:50:56:00:00:4a' }
+        $script:Sec = [pscustomobject]@{ VeeamAdminMfa = 'JBSWY3DPEHPK3PXQ'; VeeamSoMfa = 'KRSXG5DJNZTQ2345'; RecoveryToken = '11111111-2222-3333-4444-555555555555' }
+        function Get-TestHash { param([string]$Pw) InModuleScope Kickstart.Seed -Parameters @{ Pw = $Pw } { ConvertTo-KsSha512Crypt -Password $Pw -Salt (New-KsCryptSalt) } }
+        function New-ProfileObj { param([hashtable]$Override = @{}) InModuleScope Kickstart.Seed -Parameters @{ R = (New-TestProfile $Override) } { ConvertTo-KsProfile $R } }
+        function Write-TestInputs {
+            param([string]$Name, [hashtable]$Override = @{}, [string]$Csv = "hostname,ip,mac`nrepo-01,10.0.0.74,00:50:56:00:00:4a`nrepo-02,10.0.0.75,00:50:56:00:00:4b`n")
+            $d = Join-Path $script:GenTmp $Name
+            New-Item -ItemType Directory -Path $d | Out-Null
+            $p = New-TestProfile (@{ name = $Name } + $Override)
+            [System.IO.File]::WriteAllText((Join-Path $d 'profile.json'), ($p | ConvertTo-Json -Depth 5))
+            [System.IO.File]::WriteAllText((Join-Path $d 'manifest.csv'), $Csv)
+            $out = Join-Path $d 'out'
+            return [pscustomobject]@{ Dir = $d; Profile = (Join-Path $d 'profile.json'); Manifest = (Join-Path $d 'manifest.csv'); Out = $out }
+        }
+        $script:OnWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+    }
+    AfterAll { if ($script:GenTmp -and (Test-Path $script:GenTmp)) { Remove-Item -LiteralPath $script:GenTmp -Recurse -Force } }
+
+    Context 'JSON writer' {
+        It 'writes Python json.dumps(indent=2) form' {
+            $got = InModuleScope Kickstart.Seed { ConvertTo-KsJson ([ordered]@{ a = 'x'; b = @('1', '2'); c = [ordered]@{}; d = @(); e = $true; f = 5; g = $null }) }
+            $got | Should -BeExactly "{`n  `"a`": `"x`",`n  `"b`": [`n    `"1`",`n    `"2`"`n  ],`n  `"c`": {},`n  `"d`": [],`n  `"e`": true,`n  `"f`": 5,`n  `"g`": null`n}"
+        }
+        It 'escapes quotes, backslashes, control and non-ASCII characters' {
+            $got = InModuleScope Kickstart.Seed { ConvertTo-KsJsonString ("q`"b\n`n" + [char]1 + [char]0xE9) }
+            $got | Should -BeExactly ('"q\"b\\n\n\u0001' + '\' + 'u00e9"')
+            ($got | ConvertFrom-Json) | Should -BeExactly ("q`"b\n`n" + [char]1 + [char]0xE9)
+        }
+        It 'refuses an unsupported type' {
+            InModuleScope Kickstart.Seed { { ConvertTo-KsJson ([datetime]::UtcNow) } | Should -Throw '*unsupported type*' }
+        }
+    }
+
+    Context 'answer file' {
+        It 'carries the MFA key for a permanent password and isTempPassword for a temporary one' {
+            $p = New-ProfileObj @{ veeamadmin = @{ isMfaEnabled = $true; isTempPassword = $false }; veeamso = @{ isEnabled = $true; isTempPassword = $true } }
+            $a = InModuleScope Kickstart.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } {
+                New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec
+            }
+            @($a['veeamadmin'].Keys) | Should -Be @('password', 'isPasswordCrypted', 'mfaSecretKey', 'isMfaEnabled')
+            $a['veeamadmin']['mfaSecretKey'] | Should -Be 'JBSWY3DPEHPK3PXQ'
+            @($a['veeamso'].Keys) | Should -Be @('password', 'isPasswordCrypted', 'isTempPassword', 'recoveryToken')
+        }
+        It 'writes a disabled veeamso as isEnabled false only' {
+            $p = New-ProfileObj @{ role = 'vbproxy'; veeamso = @{ isEnabled = $false } }
+            $a = InModuleScope Kickstart.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -Secrets $Sec }
+            @($a['veeamso'].Keys) | Should -Be @('isEnabled')
+            $a['veeamso']['isEnabled'] | Should -BeFalse
+        }
+        It 'adds ntp strict false only when runSync is off' {
+            $off = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
+            $off['ntp']['strict'] | Should -BeFalse
+            $on = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj @{ ntp = @{ servers = @('ntp.example.com'); runSync = $true } }); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
+            $on['ntp'].Contains('strict') | Should -BeFalse
+        }
+        It 'refuses a password that is not a hash' {
+            InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj); Sec = $script:Sec } {
+                { New-KsAnswerFile -KsProfile $P -AdminHash 'Lab-Test-Passw0rd!x' -SoHash 'x' -Secrets $Sec } | Should -Throw '*not a sha512-crypt hash*'
+            }
+        }
+        It 'refuses user-data with <Case>' -TestCases @(
+            @{ Case = 'isPasswordCrypted false'; Body = '{"veeamadmin": {"password": "Lab-Test-Passw0rd!x", "isPasswordCrypted": false}}'; Msg = '*not marked isPasswordCrypted*' }
+            @{ Case = 'a plaintext password marked crypted'; Body = '{"veeamadmin": {"password": "Lab-Test-Passw0rd!x", "isPasswordCrypted": true}}'; Msg = '*not a sha512-crypt hash*' }
+            @{ Case = 'a disabled account with a password'; Body = '{"veeamadmin": {"password": "$6$abcdefgh$' + ('a' * 86) + '", "isPasswordCrypted": true}, "veeamso": {"isEnabled": false, "password": "x"}}'; Msg = '*disabled but carries a password*' }
+        ) {
+            $ud = "#cloud-config`nwrite_files:`n  - path: /x`n    permissions: '0600'`n    content: |`n      $Body`n"
+            InModuleScope Kickstart.Seed -Parameters @{ Ud = $ud; Msg = $Msg } { { Assert-KsUserDataSafe $Ud } | Should -Throw $Msg }
+        }
+        It 'writes the expected network-config' {
+            $nc = InModuleScope Kickstart.Seed -Parameters @{ H = $script:Host1 } { ConvertTo-KsNetworkConfig $H }
+            $nc | Should -BeExactly "version: 2`nethernets:`n  nic0:`n    match:`n      macaddress: `"00:50:56:00:00:4a`"`n    addresses: [10.0.0.74/24]`n    routes:`n      - to: 0.0.0.0/0`n        via: 10.0.0.1`n    nameservers:`n      addresses: [10.0.0.3, 10.0.0.4]`n"
+        }
+        It 'loads a profile that leaves the optional keys out' {
+            $raw = '{"schemaVersion":1,"name":"min","product":"via","role":"vbproxy","network":{"prefixLength":24,"gateway":"10.0.0.1","dns":["10.0.0.3"]},"veeamadmin":{},"veeamso":{}}' | ConvertFrom-Json
+            $p = InModuleScope Kickstart.Seed -Parameters @{ R = $raw } { ConvertTo-KsProfile $R }
+            $p.MacSource | Should -Be 'manifest'
+            $p.Ntp | Should -BeNullOrEmpty
+            $p.Network.DnsSuffix | Should -Be ''
+        }
+    }
+
+    It 'matches the lab-proven Python helper byte for byte (hashes and stamp aside)' {
+        $py = Get-Command python3 -ErrorAction SilentlyContinue
+        $helper = Join-Path (Join-Path $PSScriptRoot '..') 'internal/tools/make-test-seed.py'
+        if (-not $py -or -not (Test-Path $helper)) { Set-ItResult -Skipped -Because 'python3 or the helper is not available'; return }
+        $d = Join-Path $script:GenTmp 'py'; New-Item -ItemType Directory -Path $d | Out-Null
+        $params = @{ product = 'via'; hostname = 'repo-01'; role = 'veeam-lhr'; iscsi = $false; single_disk = $false
+            veeamadmin = @{ isMfaEnabled = $true; isTempPassword = $false }; veeamso = @{ isEnabled = $true; isTempPassword = $false }
+            ntp = @{ servers = @('ntp.example.com'); runSync = $false }
+            network = @{ mac = '00:50:56:00:00:4a'; ip_cidr = '10.0.0.74/24'; gateway = '10.0.0.1'; dns = @('10.0.0.3', '10.0.0.4') } }
+        [System.IO.File]::WriteAllText((Join-Path $d 'params.json'), ($params | ConvertTo-Json -Depth 4))
+        $envs = @{ KS_VEEAMADMIN_PW = $script:AdminPw; KS_VEEAMSO_PW = $script:SoPw; KS_VEEAMADMIN_MFA = $script:Sec.VeeamAdminMfa; KS_VEEAMSO_MFA = $script:Sec.VeeamSoMfa; KS_VEEAMSO_TOKEN = $script:Sec.RecoveryToken }
+        foreach ($k in $envs.Keys) { Set-Item "env:$k" $envs[$k] }
+        try { & $py.Source -I $helper (Join-Path $d 'params.json') --out (Join-Path $d 'py') --no-iso | Out-Null }
+        finally { foreach ($k in $envs.Keys) { Remove-Item "env:$k" } }
+        $p = New-ProfileObj @{ veeamadmin = @{ isMfaEnabled = $true; isTempPassword = $false } }
+        $files = InModuleScope Kickstart.Seed -Parameters @{ P = $p; H = $script:Host1; Sec = $script:Sec; A = (Get-TestHash 'a'); S = (Get-TestHash 'b') } {
+            New-KsSeedFiles -KsProfile $P -HostEntry $H -AdminHash $A -SoHash $S -Secrets $Sec -Stamp 'STAMP'
+        }
+        foreach ($name in $files.Keys) {
+            $theirs = [System.IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path $d 'py') 'repo-01') $name))
+            $norm = { param($t) ($t -replace '\$6\$[^"]+', 'HASH') -replace 'repo-01-\d{8}T\d{6}Z', 'repo-01-STAMP' }
+            (& $norm $files[$name]) | Should -BeExactly (& $norm $theirs) -Because $name
+        }
+    }
+
+    Context 'secrets' {
+        It 'generates only what the profile needs, with distinct MFA keys' {
+            $s = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj) } { Get-KsRunSecrets -KsProfile $P }
+            $s.VeeamAdminMfa | Should -Match '^[A-Z2-7]{16}$'
+            $s.VeeamSoMfa | Should -Match '^[A-Z2-7]{16}$'
+            $s.VeeamAdminMfa | Should -Not -Be $s.VeeamSoMfa
+            $t = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj @{ veeamadmin = @{ isTempPassword = $true }; veeamso = @{ isEnabled = $true; isTempPassword = $true } }) } { Get-KsRunSecrets -KsProfile $P }
+            $t.VeeamAdminMfa | Should -BeNullOrEmpty
+            $t.VeeamSoMfa | Should -BeNullOrEmpty
+            $t.RecoveryToken | Should -Match '^[0-9A-F-]{36}$'
+        }
+        It 'reads back the secrets file it writes' {
+            $f = Join-Path $script:GenTmp 'roundtrip-secrets.json'
+            $text = InModuleScope Kickstart.Seed -Parameters @{ Sec = $script:Sec } { ConvertTo-KsSecretsJson -Secrets $Sec -ProfileName 'x' -BuiltUtc 'now' }
+            [System.IO.File]::WriteAllText($f, $text)
+            $s = InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj); F = $f } { Get-KsRunSecrets -KsProfile $P -Path $F }
+            $s.VeeamAdminMfa | Should -Be $script:Sec.VeeamAdminMfa
+            $s.VeeamSoMfa | Should -Be $script:Sec.VeeamSoMfa
+            $s.RecoveryToken | Should -Be $script:Sec.RecoveryToken
+            $s.Source | Should -Be $f
+        }
+        It 'refuses a secrets file with <Case>' -TestCases @(
+            @{ Case = 'a missing key'; Json = '{"schemaVersion":1,"veeamso":{"mfaSecretKey":"KRSXG5DJNZTQ2345","recoveryToken":"11111111-2222-3333-4444-555555555555"}}'; Msg = '*veeamadmin.mfaSecretKey: required*' }
+            @{ Case = 'a key the profile does not use'; Json = '{"schemaVersion":1,"veeamadmin":{"mfaSecretKey":"JBSWY3DPEHPK3PXQ"},"veeamso":{"mfaSecretKey":"KRSXG5DJNZTQ2345","recoveryToken":"11111111-2222-3333-4444-555555555555"}}'; Temp = $true; Msg = '*veeamadmin.mfaSecretKey: not used*' }
+            @{ Case = 'a bad Base32 key'; Json = '{"schemaVersion":1,"veeamadmin":{"mfaSecretKey":"jbswy3dpehpk3pxq"},"veeamso":{"mfaSecretKey":"KRSXG5DJNZTQ2345","recoveryToken":"11111111-2222-3333-4444-555555555555"}}'; Msg = '*16-character Base32*' }
+            @{ Case = 'equal MFA keys'; Json = '{"schemaVersion":1,"veeamadmin":{"mfaSecretKey":"JBSWY3DPEHPK3PXQ"},"veeamso":{"mfaSecretKey":"JBSWY3DPEHPK3PXQ","recoveryToken":"11111111-2222-3333-4444-555555555555"}}'; Msg = '*must differ*' }
+            @{ Case = 'an unknown key'; Json = '{"schemaVersion":1,"password":"x"}'; Msg = "*unknown key 'password'*" }
+        ) {
+            $f = Join-Path $script:GenTmp ("bad-secrets-" + [guid]::NewGuid().ToString('N') + '.json')
+            [System.IO.File]::WriteAllText($f, $Json)
+            $over = if ($Temp) { @{ veeamadmin = @{ isTempPassword = $true } } } else { @{} }
+            InModuleScope Kickstart.Seed -Parameters @{ P = (New-ProfileObj $over); F = $f; Msg = $Msg } { { Get-KsRunSecrets -KsProfile $P -Path $F } | Should -Throw $Msg }
+        }
+    }
+
+    Context 'New-KickstartSeeds' {
+        It 'writes a complete run with no plaintext password anywhere' {
+            $in = Write-TestInputs 'full'
+            $r = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
+            foreach ($f in 'run-report.txt', 'hosts.csv', 'dns-records.csv', 'New-DnsRecords.ps1', 'secrets.json') { Test-Path (Join-Path $r.RunFolder $f) | Should -BeTrue -Because $f }
+            foreach ($h in 'repo-01', 'repo-02') {
+                @(Get-ChildItem (Join-Path (Join-Path $r.RunFolder 'seeds') $h) | ForEach-Object Name | Sort-Object) | Should -Be @('meta-data', 'network-config', 'user-data', 'veeam-proxy-autoinstall.json')
+            }
+            foreach ($f in Get-ChildItem $r.RunFolder -Recurse -File) {
+                $t = [System.IO.File]::ReadAllText($f.FullName)
+                $t.Contains($script:AdminPw) | Should -BeFalse -Because $f.Name
+                $t.Contains($script:SoPw) | Should -BeFalse -Because $f.Name
+            }
+            $ud1 = [System.IO.File]::ReadAllText((Join-Path $r.RunFolder 'seeds/repo-01/user-data'))
+            $ud2 = [System.IO.File]::ReadAllText((Join-Path $r.RunFolder 'seeds/repo-02/user-data'))
+            $h1 = [regex]::Matches($ud1, '\$6\$[^"]+') | ForEach-Object Value
+            $h2 = [regex]::Matches($ud2, '\$6\$[^"]+') | ForEach-Object Value
+            @($h1).Count | Should -Be 2
+            @($h1 | Where-Object { $h2 -contains $_ }).Count | Should -Be 0
+            $sec = Get-Content (Join-Path $r.RunFolder 'secrets.json') -Raw | ConvertFrom-Json
+            $ud1.Contains($sec.veeamadmin.mfaSecretKey) | Should -BeTrue
+            $ud2.Contains($sec.veeamadmin.mfaSecretKey) | Should -BeTrue
+            $report = [System.IO.File]::ReadAllText($r.Report)
+            $report.Contains($sec.veeamadmin.mfaSecretKey) | Should -BeFalse
+            $report.Contains($sec.veeamso.recoveryToken) | Should -BeFalse
+            $report | Should -Not -Match '\$6\$'
+        }
+        It 'reuses the MFA keys and recovery token from an earlier run' {
+            $in = Write-TestInputs 'reuse'
+            $first = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
+            Start-Sleep -Seconds 1
+            $second = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso -SecretsPath $first.SecretsFile
+            $a = Get-Content $first.SecretsFile -Raw | ConvertFrom-Json
+            $b = Get-Content $second.SecretsFile -Raw | ConvertFrom-Json
+            $b.veeamadmin.mfaSecretKey | Should -Be $a.veeamadmin.mfaSecretKey
+            $b.veeamso.recoveryToken | Should -Be $a.veeamso.recoveryToken
+            [System.IO.File]::ReadAllText($second.Report) | Should -BeLike "*reused from $($first.SecretsFile)*"
+        }
+        It 'writes nothing when <Case>' -TestCases @(
+            @{ Case = 'the manifest is invalid'; Csv = "hostname,ip,mac`nrepo-01,10.0.0.74,00:50:56:00:00:4a`nrepo-01,10.0.0.75,00:50:56:00:00:4b`n"; Admin = 'Lab-Test-Passw0rd!x'; So = 'Other-Passw0rd!yZq'; Msg = '*duplicate hostname*' }
+            @{ Case = 'a password fails the policy'; Admin = 'short'; So = 'Other-Passw0rd!yZq'; Msg = '*15+ characters*' }
+            @{ Case = 'the passwords are equal'; Admin = 'Lab-Test-Passw0rd!x'; So = 'Lab-Test-Passw0rd!x'; Msg = '*must differ*' }
+        ) {
+            $args1 = @{ Name = ('none-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
+            if ($Csv) { $args1.Csv = $Csv }
+            $in = Write-TestInputs @args1
+            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -NoIso `
+                -VeeamAdminPassword (ConvertTo-SecureString $Admin -AsPlainText -Force) -VeeamSoPassword (ConvertTo-SecureString $So -AsPlainText -Force) } | Should -Throw $Msg
+            Test-Path $in.Out | Should -BeFalse
+        }
+        It 'refuses -VeeamSoPassword when veeamso is disabled' {
+            $in = Write-TestInputs 'so-off' @{ role = 'vbproxy'; veeamso = @{ isEnabled = $false } }
+            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso } | Should -Throw '*veeamso is disabled*'
+            $r = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -NoIso
+            (Get-Content (Join-Path $r.RunFolder 'secrets.json') -Raw | ConvertFrom-Json).PSObject.Properties.Name | Should -Not -Contain 'veeamso'
+        }
+        It 'removes the run folder when a step fails part-way' {
+            $in = Write-TestInputs 'midfail'
+            Mock -ModuleName Kickstart.Seed Format-KsRunReport { throw 'report failed' }
+            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso } | Should -Throw '*report failed*'
+            @(Get-ChildItem $in.Out -Force).Count | Should -Be 0
+        }
+        It 'needs -NoIso off Windows, before writing anything' -Skip:$OnWindowsHost {
+            $in = Write-TestInputs 'offwin-run'
+            { New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs } | Should -Throw '*needs Windows*'
+            Test-Path $in.Out | Should -BeFalse
+        }
+        It 'builds a verified seed ISO per host on Windows' -Skip:(-not $OnWindowsHost) {
+            $in = Write-TestInputs 'win-iso'
+            $r = New-KickstartSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs
+            @($r.Hosts | ForEach-Object IsoName) | Should -Be @('repo-01-seed.iso', 'repo-02-seed.iso')
+            foreach ($h in $r.Hosts) {
+                $iso = Join-Path (Join-Path $r.RunFolder 'iso') $h.IsoName
+                $img = InModuleScope Kickstart.Seed -Parameters @{ I = $iso } { Read-KsIsoImage $I }
+                $img.JolietVolumeId | Should -BeExactly 'cidata'
+                @($img.Files | ForEach-Object Name | Sort-Object) | Should -Be @('meta-data', 'network-config', 'user-data', 'veeam-proxy-autoinstall.json')
+            }
+            [System.IO.File]::ReadAllText($r.Report) | Should -BeLike '*repo-01-seed.iso*'
+        }
+    }
+}

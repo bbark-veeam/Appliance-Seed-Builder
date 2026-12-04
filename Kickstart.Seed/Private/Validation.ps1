@@ -106,16 +106,26 @@ function Assert-KsKeys {
     <# Adds an error for every property of $Object not in $Allowed. #>
     param($Object, [string[]]$Allowed, [string]$Where, [System.Collections.Generic.List[string]]$Errors)
     if ($null -eq $Object) { return }
-    foreach ($name in $Object.PSObject.Properties.Name) {
+    foreach ($prop in @($Object.PSObject.Properties)) {
+        $name = $prop.Name
         if ($Allowed -notcontains $name) { $Errors.Add("${Where}: unknown key '$name' (allowed: $($Allowed -join ', '))") }
     }
 }
 
 function Get-KsBool {
     param($Object, [string]$Name, [bool]$Default, [string]$Where, [System.Collections.Generic.List[string]]$Errors)
-    if ($null -eq $Object -or -not ($Object.PSObject.Properties.Name -contains $Name)) { return $Default }
+    if ($null -eq $Object -or $null -eq $Object.PSObject.Properties[$Name]) { return $Default }
     $v = $Object.$Name
     if ($v -is [bool]) { return $v }
     $Errors.Add("${Where}.${Name}: must be true or false (got '$v')")
     return $Default
+}
+
+function Get-KsProp {
+    <# A property of a parsed JSON object, or $null when absent (safe under StrictMode). #>
+    param($Object, [string]$Name)
+    if ($null -eq $Object -or $Object -isnot [psobject]) { return $null }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return $p.Value
 }
