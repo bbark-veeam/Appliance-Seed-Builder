@@ -85,7 +85,9 @@ function Format-KsRunReport {
     $acct = {
         param([string]$Name, $A, [bool]$IsSo)
         if ($IsSo -and -not $A.IsEnabled) { return "  ${Name}: disabled (no password in the seeds)" }
-        $mfa = if ($A.IsTempPassword) { 'no MFA key in the seed; enrols MFA at first sign-in' } else { 'shared MFA key in secrets.json' }
+        $mfa = if (-not $IsSo -and -not $A.IsMfaEnabled -and $A.IsTempPassword) { 'no MFA key in the seed' }
+               elseif ($A.IsTempPassword) { 'no MFA key in the seed; enrolls MFA at first sign-in' }
+               else { 'shared MFA key in secrets.json' }
         $temp = if ($A.IsTempPassword) { 'temporary (change forced at first sign-in)' } else { 'permanent' }
         $extra = if (-not $IsSo) { "; admin MFA $(if ($A.IsMfaEnabled) { 'on' } else { 'off' })" } else { '; recovery token in secrets.json' }
         return "  ${Name}: policy passed, stored only as a sha512-crypt hash with a fresh salt per seed; $temp; $mfa$extra"
@@ -110,8 +112,15 @@ function Format-KsRunReport {
     $L.Add("")
     $L.Add("Network")
     $L.Add("  NTP: $(if ($p.Ntp) { ($p.Ntp.Servers -join ', ') + $(if ($p.Ntp.RunSync) { ' (sync at first boot)' } else { ' (no sync at first boot)' }) } else { 'appliance default' })")
-    $L.Add("  MACs: $(switch ($p.MacSource) { 'assign' { 'assigned by this tool from each IP (00:50:56 + low 22 bits)' } default { 'taken from the manifest' } })")
-    if ($p.MacSource -eq 'assign') {
+    $derived = @($Run.Hosts | Where-Object { $_.MacSource -eq 'derived' }).Count
+    $override = @($Run.Hosts | Where-Object { $_.MacSource -eq 'override' }).Count
+    $given = @($Run.Hosts).Count - $derived - $override
+    $parts = @()
+    if ($derived) { $parts += "$derived assigned by this tool from the IP (00:50:56 + low 22 bits)" }
+    if ($override) { $parts += "$override set per host in the manifest (override)" }
+    if ($given) { $parts += "$given taken from the manifest" }
+    $L.Add("  MACs: $($parts -join '; ')")
+    if ($derived) {
         if ($Run.MacsChecked) { $L.Add("  Assigned MACs were checked against the existing-MAC list you supplied: no conflicts.") }
         else { $L.Add("  Assigned MACs were NOT checked against existing VMs (no -ExistingMacsPath). Check for duplicates before power-on.") }
     }
