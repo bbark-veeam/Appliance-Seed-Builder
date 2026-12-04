@@ -1,0 +1,11 @@
+version: 2
+ethernets:
+  nic0:
+    match:
+      macaddress: "00:50:56:0a:14:2b"
+    addresses: [10.10.20.43/24]
+    routes:
+      - to: 0.0.0.0/0
+        via: 10.10.20.1
+    nameservers:
+      addresses: [10.10.20.10, 10.10.20.11]

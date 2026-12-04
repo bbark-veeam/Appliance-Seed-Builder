@@ -1,7 +1,7 @@
 BeforeAll {
     $script:ModulePath = Join-Path (Join-Path $PSScriptRoot '..') 'Appliance.Seed/Appliance.Seed.psd1'
     Import-Module $script:ModulePath -Force
-    $script:Examples = Join-Path (Join-Path $PSScriptRoot '..') 'Appliance.Seed/examples'
+    $script:Examples = Join-Path (Join-Path $PSScriptRoot '..') 'examples'
 
     function New-TestProfile {
         param([hashtable]$Override = @{})
@@ -129,8 +129,8 @@ Describe 'MAC handling' {
 }
 
 Describe 'profile' {
-    It 'loads the shipped example' {
-        $p = Import-ApplianceProfile (Join-Path $script:Examples 'fleet-profile.example.json')
+    It 'loads the hardened-repository example' {
+        $p = Import-ApplianceProfile (Join-Path (Join-Path $script:Examples 'profiles') 'hardened-repo.profile.json')
         $p.Role | Should -Be 'veeam-lhr'
         $p.MacSource | Should -Be 'assign'
     }
@@ -138,7 +138,7 @@ Describe 'profile' {
         @{ Case = 'an unknown top-level key'; Override = @{ password = 'x' }; Msg = "*unknown key 'password'*" }
         @{ Case = 'an unknown role'; Override = @{ role = 'repo' }; Msg = '*profile.role*' }
         @{ Case = 'iscsi on a hardened repo'; Override = @{ iscsi = $true }; Msg = '*iscsi*' }
-        @{ Case = 'VSA (not yet)'; Override = @{ product = 'vbr' }; Msg = '*not supported yet*' }
+        @{ Case = 'a VSA profile'; Override = @{ product = 'vbr' }; Msg = '*not supported in this version*' }
         @{ Case = 'a string boolean'; Override = @{ singleDisk = 'false' }; Msg = '*true or false*' }
         @{ Case = 'hardened repo, veeamso off, no admin MFA'; Override = @{ veeamso = @{ isEnabled = $false } }; Msg = '*isMfaEnabled*' }
         @{ Case = 'an unknown account key'; Override = @{ veeamadmin = @{ isPasswordCrypted = $false } }; Msg = "*unknown key 'isPasswordCrypted'*" }
@@ -871,5 +871,45 @@ Describe 'Seed Builder GUI' {
         $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File $gui -SelfTest 2>&1 | Out-String
         $LASTEXITCODE | Should -Be 0 -Because $out
         $out | Should -BeLike '*SELFTEST OK*'
+    }
+}
+
+Describe 'repository examples' {
+    BeforeAll {
+        $script:Ex = Join-Path (Join-Path $PSScriptRoot '..') 'examples'
+        $script:Run = @(Get-ChildItem (Join-Path $script:Ex 'run') -Directory)[0].FullName
+    }
+    It 'pairs every example profile with a host list that validates' -TestCases @(
+        @{ Profile = 'hardened-repo'; Hosts = 'site1-repos'; Existing = $null; Count = 3 }
+        @{ Profile = 'proxy'; Hosts = 'site1-proxies'; Existing = 'existing-macs'; Count = 3 }
+        @{ Profile = 'storage-proxy'; Hosts = 'site2-storage-proxies'; Existing = $null; Count = 2 }
+    ) {
+        $p = Import-ApplianceProfile (Join-Path $script:Ex "profiles/$Profile.profile.json")
+        $ex = if ($Existing) { @(Import-ApplianceExistingMacs (Join-Path $script:Ex "host-lists/$Existing.csv")) } else { @() }
+        $r = Test-ApplianceFleet -Profile $p -Manifest (Import-ApplianceManifest (Join-Path $script:Ex "host-lists/$Hosts.csv")) -ExistingMacs $ex
+        $r.Errors | Should -BeNullOrEmpty
+        @($r.Hosts).Count | Should -Be $Count
+    }
+    It 'has seed ISOs that match their seed folders' {
+        foreach ($d in Get-ChildItem (Join-Path $script:Run 'seeds') -Directory) {
+            InModuleScope Appliance.Seed -Parameters @{ D = $d.FullName; I = (Join-Path (Join-Path $script:Run 'iso') "$($d.Name)-seed.iso") } {
+                $null = Assert-KsSeedIso -IsoPath $I -Seed (Test-KsSeedFolder $D)
+            }
+        }
+    }
+    It 'has answer files identical to the JSON inside each user-data' {
+        foreach ($f in Get-ChildItem (Join-Path $script:Ex 'answer-files') -File) {
+            $h = $f.Name.Split('.')[0]
+            $ud = [System.IO.File]::ReadAllText((Join-Path $script:Run "seeds/$h/user-data"))
+            $inner = (($ud -split "content: \|`n", 2)[1] -split "`n" | ForEach-Object { if ($_.Length -ge 6) { $_.Substring(6) } else { $_ } }) -join "`n"
+            [System.IO.File]::ReadAllText($f.FullName).TrimEnd("`n") | Should -BeExactly $inner.TrimEnd("`n")
+        }
+    }
+    It 'holds only crypted passwords and no local paths' {
+        foreach ($f in Get-ChildItem $script:Ex -Recurse -File | Where-Object Extension -ne '.iso') {
+            $t = [System.IO.File]::ReadAllText($f.FullName)
+            $t | Should -Not -Match '"isPasswordCrypted":\s*false' -Because $f.Name
+            $t | Should -Not -Match '(/Users/|/private/|/home/)' -Because $f.Name
+        }
     }
 }

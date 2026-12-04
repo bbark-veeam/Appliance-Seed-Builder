@@ -26,7 +26,7 @@ function ConvertTo-KsProfile {
     if ($name -notmatch '^[A-Za-z0-9._-]{1,40}$') { $e.Add("profile.name: letters, digits, '.', '_' and '-' only (max 40)") }
 
     $product = [string](Get-KsProp $Raw 'product')
-    if ($product -eq 'vbr' -or $product -eq 'em') { $e.Add("profile.product: '$product' is not supported yet; this release generates VIA seeds") }
+    if ($product -eq 'vbr' -or $product -eq 'em') { $e.Add("profile.product: '$product' is not supported in this version, which generates VIA seeds") }
     elseif ($product -ne 'via') { $e.Add("profile.product: must be 'via'") }
 
     $role = [string](Get-KsProp $Raw 'role')

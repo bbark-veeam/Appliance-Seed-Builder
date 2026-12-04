@@ -12,3 +12,9 @@ builds/
 secrets.json
 seeds/
 run-report.txt
+
+# The examples folder is committed as-is (dummy data, never shipped in the kit).
+!examples/**/*.iso
+!examples/**/seeds/
+!examples/**/secrets.json
+!examples/**/run-report.txt

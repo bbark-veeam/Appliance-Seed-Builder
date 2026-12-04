@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "site2-storage-proxies",
+  "product": "via",
+  "role": "vbproxy",
+  "iscsi": true,
+  "singleDisk": false,
+  "network": {
+    "prefixLength": 24,
+    "gateway": "10.10.30.1",
+    "dns": ["10.10.30.10"],
+    "dnsSuffix": "site2.corp.example.com"
+  },
+  "mac": {"source": "manifest"},
+  "ntp": {"servers": ["ntp1.corp.example.com", "ntp2.corp.example.com"], "runSync": true},
+  "veeamadmin": {"isMfaEnabled": true, "isTempPassword": false},
+  "veeamso": {"isEnabled": false}
+}

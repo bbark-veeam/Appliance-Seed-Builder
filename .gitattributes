@@ -1,3 +1,5 @@
 * text=auto
 tests/fixtures/** -text
 *.cmd text eol=crlf
+*.iso binary
+examples/** -text

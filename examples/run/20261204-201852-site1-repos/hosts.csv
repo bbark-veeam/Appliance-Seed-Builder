@@ -1,0 +1,4 @@
+"vm_name","hostname","fqdn","ip","prefix","gateway","dns","mac","mac_source","seed_iso"
+"site1-repo-01","repo-01","repo-01.corp.example.com","10.10.20.41","24","10.10.20.1","10.10.20.10;10.10.20.11","00:50:56:0a:14:29","derived","repo-01-seed.iso"
+"site1-repo-02","repo-02","repo-02.corp.example.com","10.10.20.42","24","10.10.20.1","10.10.20.10;10.10.20.11","00:50:56:0a:14:2a","derived","repo-02-seed.iso"
+"site1-repo-03","repo-03","repo-03.corp.example.com","10.10.20.43","24","10.10.20.1","10.10.20.10;10.10.20.11","00:50:56:0a:14:2b","derived","repo-03-seed.iso"

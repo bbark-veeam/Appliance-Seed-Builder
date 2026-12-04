@@ -1,0 +1,4 @@
+"hostname","zone","fqdn","ip"
+"repo-01","corp.example.com","repo-01.corp.example.com","10.10.20.41"
+"repo-02","corp.example.com","repo-02.corp.example.com","10.10.20.42"
+"repo-03","corp.example.com","repo-03.corp.example.com","10.10.20.43"

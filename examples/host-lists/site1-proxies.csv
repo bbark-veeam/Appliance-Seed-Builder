@@ -1,0 +1,4 @@
+vm_name,hostname,ip,gateway,dns,mac
+site1-proxy-01,proxy-01,10.10.20.51,,,
+site1-proxy-02,proxy-02,10.10.20.52,,,
+site1-proxy-03,proxy-03,10.10.20.53,10.10.20.254,10.10.20.12,00:50:56:00:14:99
