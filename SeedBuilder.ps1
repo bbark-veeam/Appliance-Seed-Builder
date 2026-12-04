@@ -8,7 +8,7 @@
     Appliance.Seed module next to this script.
 #>
 [CmdletBinding()]
-param()
+param([switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 
 if (-not (($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows)) { throw 'The Seed Builder needs Windows.' }
@@ -639,5 +639,41 @@ $form.Add_FormClosing({
 })
 
 Update-Rules
+
+if ($SelfTest) {
+    $null = $form.Handle; $null = $grid.Handle
+    $fail = New-Object System.Collections.Generic.List[string]
+    $txtName.Text = 'selftest'; $txtGw.Text = '10.0.0.1'; $txtDns.Text = '10.0.0.3'; $txtSuffix.Text = 'lab.example'
+    Add-GridRow @{ hostname = 'proxy-a'; ip = '10.0.0.75' }
+    Add-GridRow @{ vm_name = 'vm-b'; hostname = 'proxy-b'; ip = '10.0.0.76'; mac = '00:50:56:00:01:76' }
+    Add-GridRow @{ hostname = 'bad_name'; ip = '10.0.0.77' }
+    $v = Invoke-Validate
+    if ($v.Result.Valid) { $fail.Add('a bad hostname was accepted') }
+    if ([string]$grid.Rows[2].Cells['check'].Value -ne 'fix') { $fail.Add('the bad row was not marked') }
+    $grid.Rows.RemoveAt(2)
+    $v = Invoke-Validate
+    if (-not $v.Result.Valid) { $fail.Add('valid rows refused: ' + ($v.Result.Errors -join '; ')) }
+    $macs = @(0, 1 | ForEach-Object { [string]$grid.Rows[$_].Cells['use'].Value }) -join ','
+    if ($macs -ne '00:50:56:00:00:4b,00:50:56:00:01:76') { $fail.Add("MAC to set was '$macs'") }
+    if ($btnBuild.Enabled) { $fail.Add('Build enabled without passwords') }
+    $txtAdminPw.Text = 'Lab-Test-Passw0rd!x'; $txtAdminPw2.Text = 'Lab-Test-Passw0rd!x'
+    $txtSoPw.Text = 'Lab-Test-Passw0rd!x'; $txtSoPw2.Text = 'Lab-Test-Passw0rd!x'
+    if ($btnBuild.Enabled) { $fail.Add('Build enabled with equal passwords') }
+    $txtSoPw.Text = 'Other-Passw0rd!yZq'; $txtSoPw2.Text = 'Other-Passw0rd!yZq'
+    if (-not $btnBuild.Enabled) { $fail.Add('Build not enabled with valid passwords') }
+    $cboRole.SelectedIndex = 2; $chkSo.Checked = $false
+    if (-not $chkAdminMfa.Checked -or $chkAdminMfa.Enabled) { $fail.Add('hardened repository without veeamso did not force veeamadmin MFA') }
+    $doc = Get-ProfileDocument
+    $p = ConvertTo-ApplianceProfile $doc
+    if ($p.Role -ne 'veeam-lhr' -or $p.VeeamSo.IsEnabled -or -not $p.VeeamAdmin.IsMfaEnabled) { $fail.Add('profile from the form is wrong') }
+    $rows = Get-GridRows
+    if (@($rows).Count -ne 2 -or $rows[1].vm_name -ne 'vm-b') { $fail.Add('grid rows read back wrong') }
+    foreach ($t in $txtAdminPw, $txtAdminPw2, $txtSoPw, $txtSoPw2) { $t.Clear() }
+    $form.Dispose()
+    if ($fail.Count) { foreach ($f in $fail) { Write-Output "SELFTEST FAIL: $f" }; exit 1 }
+    Write-Output 'SELFTEST OK'
+    exit 0
+}
+
 [void]$form.ShowDialog()
 $form.Dispose()

@@ -1,0 +1,22 @@
+[
+  {
+    "password_b64": "TGFiLVRlc3QtUGFzc3cwcmQheA==",
+    "salt": "Xy7./abcDEF01234",
+    "hash": "$6$Xy7./abcDEF01234$F2AiJNI.iJMzq0oPtGzQ5ulGPeXPSPJOdAYUSQ2WKcYIb6lkP0hC/d//Zxul9j6eFFb.wJGb8ZVz4cWhNG6MS0"
+  },
+  {
+    "password_b64": "QmFja1xzbGFzaC1QYXNzdzByZCE=",
+    "salt": "Xy7./abcDEF01234",
+    "hash": "$6$Xy7./abcDEF01234$b05UXfCrA8R2l.53QqX41X8DBile3kN.MukjOjSqmeCXMY8UwXV61kXLn835voXz9rCHFLGtcUyu.TDkNsmcC/"
+  },
+  {
+    "password_b64": "QWExIUFhMSFBYTEhQWExIUFhMSFBYTEhQWExIUFhMSFBYTEhQWExIUFhMSFBYTEhQWExIUFhMSFBYTEhQWExIUFhMSFBYTEhQWExIUFhMSE=",
+    "salt": "Xy7./abcDEF01234",
+    "hash": "$6$Xy7./abcDEF01234$vABa3yEBMD8.1Il/ioBW2irL2afmfTjVZmPSi35miFWYLDX5b0XQNlucAWpe52BLyyx/Fvxze73yyZGg3Yxwm1"
+  },
+  {
+    "password_b64": "UMOkc3N3w7ZyZC3DnG1sYXV0LTkh",
+    "salt": "Xy7./abcDEF01234",
+    "hash": "$6$Xy7./abcDEF01234$SzW5fzCMI2sNP06zKcl/6qgkg4D.CxzeR77bPu7WmcZSyPKkJxvPcxqpOr6m/J9iiPHVaMISSFskAQ.ni63or/"
+  }
+]

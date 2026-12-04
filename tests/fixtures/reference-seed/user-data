@@ -1,0 +1,30 @@
+#cloud-config
+write_files:
+  - path: /opt/veeam/hostmanager/veeamhostmanager-init.cfg
+    permissions: '0600'
+    content: |
+      {
+        "applianceRole": {
+          "role": "veeam-lhr",
+          "iSCSI": false
+        },
+        "ntp": {
+          "servers": [
+            "ntp.example.com"
+          ],
+          "runSync": false,
+          "strict": false
+        },
+        "veeamadmin": {
+          "password": "HASH",
+          "isPasswordCrypted": true,
+          "mfaSecretKey": "JBSWY3DPEHPK3PXQ",
+          "isMfaEnabled": true
+        },
+        "veeamso": {
+          "password": "HASH",
+          "isPasswordCrypted": true,
+          "mfaSecretKey": "KRSXG5DJNZTQ2345",
+          "recoveryToken": "11111111-2222-3333-4444-555555555555"
+        }
+      }

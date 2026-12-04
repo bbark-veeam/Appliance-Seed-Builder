@@ -827,3 +827,45 @@ Describe 'seed builder support' {
         }
     }
 }
+
+Describe 'reference fixtures (from the lab-proven Python helper)' {
+    BeforeAll { $script:Fx = Join-Path $PSScriptRoot 'fixtures' }
+
+    It 'reproduces every sha512-crypt vector' {
+        $vectors = Get-Content (Join-Path $script:Fx 'crypt-vectors.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        @($vectors).Count | Should -BeGreaterThan 0
+        foreach ($v in $vectors) {
+            $pw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($v.password_b64))
+            InModuleScope Appliance.Seed -Parameters @{ Pw = $pw; Salt = $v.salt; Want = $v.hash } {
+                ConvertTo-KsSha512Crypt -Password $Pw -Salt $Salt | Should -BeExactly $Want
+            }
+        }
+    }
+
+    It 'writes the reference seed byte for byte (hashes and stamp aside)' {
+        $raw = New-TestProfile @{ veeamadmin = @{ isMfaEnabled = $true; isTempPassword = $false } }
+        $hostEntry = [pscustomobject]@{ Hostname = 'repo-01'; Address = '10.0.0.74'; PrefixLength = 24; Gateway = '10.0.0.1'; Dns = @('10.0.0.3', '10.0.0.4'); Mac = '00:50:56:00:00:4a' }
+        $sec = [pscustomobject]@{ VeeamAdminMfa = 'JBSWY3DPEHPK3PXQ'; VeeamSoMfa = 'KRSXG5DJNZTQ2345'; RecoveryToken = '11111111-2222-3333-4444-555555555555' }
+        $files = InModuleScope Appliance.Seed -Parameters @{ R = $raw; H = $hostEntry; Sec = $sec } {
+            $p = ConvertTo-KsProfile $R
+            $a = ConvertTo-KsSha512Crypt -Password 'Lab-Test-Passw0rd!x' -Salt (New-KsCryptSalt)
+            $s = ConvertTo-KsSha512Crypt -Password 'Other-Passw0rd!yZq' -Salt (New-KsCryptSalt)
+            New-KsSeedFiles -KsProfile $p -HostEntry $H -AdminHash $a -SoHash $s -Secrets $Sec -Stamp '20260101T000000Z'
+        }
+        $norm = { param($t) ($t -replace '\$6\$[^"]+', 'HASH') -replace 'repo-01-\d{8}T\d{6}Z', 'repo-01-STAMP' }
+        @($files.Keys | Sort-Object) | Should -Be @('meta-data', 'network-config', 'user-data', 'veeam-proxy-autoinstall.json')
+        foreach ($name in $files.Keys) {
+            $want = [System.IO.File]::ReadAllText((Join-Path (Join-Path $script:Fx 'reference-seed') $name))
+            (& $norm $files[$name]) | Should -BeExactly $want -Because $name
+        }
+    }
+}
+
+Describe 'Seed Builder GUI' {
+    It 'builds the form, validates a sample list and applies the rules (self-test)' -Skip:(-not $OnWindowsHost) {
+        $gui = Join-Path (Join-Path $PSScriptRoot '..') 'SeedBuilder.ps1'
+        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File $gui -SelfTest 2>&1 | Out-String
+        $LASTEXITCODE | Should -Be 0 -Because $out
+        $out | Should -BeLike '*SELFTEST OK*'
+    }
+}
