@@ -8,24 +8,25 @@ GUI checks (no hypervisor needed), plus about 30 minutes per appliance if you al
 ## What it does
 
 The Seed Builder makes one small **seed ISO** per appliance. Boot a VM from the **stock Veeam
-Infrastructure Appliance 13.2 ISO** with its seed ISO in a second CD drive, and the appliance
-installs and configures itself with no prompts:
+13.2 ISO** (Veeam Infrastructure Appliance or Veeam Software Appliance) with its seed ISO in a
+second CD drive, and the appliance installs and configures itself with no prompts:
 
-- role (Proxy, Proxy with iSCSI, or Hardened Repository) and disk layout
+- the appliance (VIA: Proxy, Proxy with iSCSI, Hardened Repository; VSA: Backup & Replication
+  server, Enterprise Manager) and, for a VIA, the disk layout
 - hostname, static IPv4 address, gateway, DNS
 - NTP
 - the `veeamadmin` and `veeamso` accounts
 
 Passwords are never stored. They go into the seeds only as salted hashes.
 
-**Supported in this version:** Veeam Infrastructure Appliance 13.2 or later, VMware vSphere/ESXi,
+**Supported in this version:** Veeam Infrastructure Appliance and Veeam Software Appliance 13.2 or later, VMware vSphere/ESXi,
 one network adapter per appliance, static IPv4.
 
 ## What you need
 
 - Windows 10/11 or Windows Server 2016 or later, with Windows PowerShell 5.1 (built in).
   Nothing to install. (If you can, also try it from a non-admin account and tell us how it went.)
-- For Part 2 only: an ESXi/vSphere lab, the stock VIA 13.2 ISO, a free IP address, and the
+- For Part 2 only: an ESXi/vSphere lab, the stock VIA or VSA 13.2 ISO, a free IP address, and the
   ability to create a DNS A record.
 
 ## Setup
@@ -48,7 +49,8 @@ Note what you expected wherever the result is different.
 | 4 | Copy a few rows from Excel (or any spreadsheet) and paste them: once with the whole grid selected, once while typing in a cell. Try with and without a header row (`hostname`, `ip`, `vm_name`, ...). | Every value lands in its own column. |
 | 5 | Type a veeamadmin password. Try a short one, then a valid one, then a mismatched confirm. | The message under it updates as you type and lists what is missing. |
 | 6 | Give veeamso the same password as veeamadmin. | "must differ" and **Build** stays grey. |
-| 7 | Set **Role** to Hardened Repository and untick **Security Officer**. | veeamadmin **MFA** ticks itself and locks. |
+| 7 | Set **Appliance** to Hardened Repository and untick **Security Officer**. | veeamadmin **MFA** ticks itself and locks. |
+| 7a | Set **Appliance** to Backup & Replication server, then Enterprise Manager. | **Disks** switches to separate disks and locks. Back on Proxy it unlocks. |
 | 8 | Back to Proxy, fix the passwords, remove the bad row, **Build seed ISOs**. | Progress in the status line, then a summary. **Open run folder** shows `iso\<host>-seed.iso` per row. **Open report** opens `run-report.txt`. |
 | 9 | **Save profile**, change some settings, **Load profile**. | The saved settings come back. Passwords are not saved. |
 | 10 | **Export CSV**, **Clear**, **Import CSV**. | The same rows come back. |
@@ -64,11 +66,13 @@ characters in a row. veeamadmin and veeamso passwords must differ.
 1. In the Seed Builder, build a seed for one appliance (Part 1, step 8). Note its **MAC to set**.
 2. Create the DNS A record for the appliance's FQDN. A missing record stalls first boot for
    about 5-6 minutes.
-3. Create the VM following Veeam's VIA requirements. Choose **Single disk** in the tool only if
-   the VM has one disk.
+3. Create the VM following Veeam's requirements for that appliance. For a VIA, choose
+   **Single disk** in the tool only if the VM has one disk; a VSA always needs separate OS and
+   data disks.
 4. **Before the first power-on**, set the VM's network adapter MAC to **Manual** with the
    MAC to set from the report. `run-report.txt` also has a PowerCLI line for it.
-5. Upload the stock VIA ISO and `<host>-seed.iso` to a datastore. Attach the stock ISO to CD
+5. Upload the stock ISO (VIA for proxies and repositories, VSA for a backup server or
+   Enterprise Manager) and `<host>-seed.iso` to a datastore. Attach the stock ISO to CD
    drive 1 (boot from it) and the seed ISO to CD drive 2. Power on.
 
 **Expected:**

@@ -134,11 +134,21 @@ Describe 'profile' {
         $p.Role | Should -Be 'veeam-lhr'
         $p.MacSource | Should -Be 'assign'
     }
+    It 'loads a <Product> profile with no role or disk settings' -TestCases @(@{ Product = 'vbr' }, @{ Product = 'em' }) {
+        $raw = "{`"schemaVersion`":1,`"name`":`"vsa`",`"product`":`"$Product`",`"network`":{`"prefixLength`":24,`"gateway`":`"10.0.0.1`",`"dns`":[`"10.0.0.3`"]},`"veeamadmin`":{},`"veeamso`":{`"isEnabled`":false}}" | ConvertFrom-Json
+        $p = InModuleScope Appliance.Seed -Parameters @{ R = $raw } { ConvertTo-KsProfile $R }
+        $p.Product | Should -Be $Product
+        $p.Role | Should -Be ''
+        $p.SingleDisk | Should -BeFalse
+        $p.Iscsi | Should -BeFalse
+    }
     It 'refuses <Case>' -TestCases @(
         @{ Case = 'an unknown top-level key'; Override = @{ password = 'x' }; Msg = "*unknown key 'password'*" }
         @{ Case = 'an unknown role'; Override = @{ role = 'repo' }; Msg = '*profile.role*' }
         @{ Case = 'iscsi on a hardened repo'; Override = @{ iscsi = $true }; Msg = '*iscsi*' }
-        @{ Case = 'a VSA profile'; Override = @{ product = 'vbr' }; Msg = '*not supported in this version*' }
+        @{ Case = 'an unknown product'; Override = @{ product = 'vsa' }; Msg = "*must be 'via', 'vbr' or 'em'*" }
+        @{ Case = 'a role on a VSA profile'; Override = @{ product = 'vbr' }; Msg = "*profile.role: only valid with product 'via'*" }
+        @{ Case = 'singleDisk on an EM profile'; Override = @{ product = 'em' }; Msg = "*profile.singleDisk: only valid with product 'via'*" }
         @{ Case = 'a string boolean'; Override = @{ singleDisk = 'false' }; Msg = '*true or false*' }
         @{ Case = 'hardened repo, veeamso off, no admin MFA'; Override = @{ veeamso = @{ isEnabled = $false } }; Msg = '*isMfaEnabled*' }
         @{ Case = 'an unknown account key'; Override = @{ veeamadmin = @{ isPasswordCrypted = $false } }; Msg = "*unknown key 'isPasswordCrypted'*" }
@@ -478,6 +488,12 @@ Describe 'seed generation' {
         $script:Sec = [pscustomobject]@{ VeeamAdminMfa = 'JBSWY3DPEHPK3PXQ'; VeeamSoMfa = 'KRSXG5DJNZTQ2345'; RecoveryToken = '11111111-2222-3333-4444-555555555555' }
         function Get-TestHash { param([string]$Pw) InModuleScope Appliance.Seed -Parameters @{ Pw = $Pw } { ConvertTo-KsSha512Crypt -Password $Pw -Salt (New-KsCryptSalt) } }
         function New-ProfileObj { param([hashtable]$Override = @{}) InModuleScope Appliance.Seed -Parameters @{ R = (New-TestProfile $Override) } { ConvertTo-KsProfile $R } }
+        function New-VsaProfileObj {
+            param([string]$Product)
+            $r = New-TestProfile @{ product = $Product }
+            $r.PSObject.Properties.Remove('role'); $r.PSObject.Properties.Remove('singleDisk')
+            InModuleScope Appliance.Seed -Parameters @{ R = $r } { ConvertTo-KsProfile $R }
+        }
         function Write-TestInputs {
             param([string]$Name, [hashtable]$Override = @{}, [string]$Csv = "hostname,ip,mac`nrepo-01,10.0.0.74,00:50:56:00:00:4a`nrepo-02,10.0.0.75,00:50:56:00:00:4b`n")
             $d = Join-Path $script:GenTmp $Name
@@ -522,6 +538,28 @@ Describe 'seed generation' {
             $a = InModuleScope Appliance.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -Secrets $Sec }
             @($a['veeamso'].Keys) | Should -Be @('isEnabled')
             $a['veeamso']['isEnabled'] | Should -BeFalse
+        }
+        It 'writes applianceRole only for a VIA' {
+            $via = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
+            @($via.Keys)[0] | Should -Be 'applianceRole'
+            $via['applianceRole']['role'] | Should -Be 'veeam-lhr'
+            foreach ($prod in 'vbr', 'em') {
+                $p = New-VsaProfileObj $prod
+                $a = InModuleScope Appliance.Seed -Parameters @{ P = $p; A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
+                @($a.Keys) | Should -Be @('ntp', 'veeamadmin', 'veeamso') -Because $prod
+            }
+        }
+        It 'names the autoinstall file for the product and sets is_singledisk only on a VIA' -TestCases @(
+            @{ Product = 'via'; File = 'veeam-proxy-autoinstall.json'; Body = "{`n  `"install_mode`": `"install`",`n  `"is_singledisk`": false`n}`n" }
+            @{ Product = 'vbr'; File = 'veeam-vbr-autoinstall.json'; Body = "{`n  `"install_mode`": `"install`"`n}`n" }
+            @{ Product = 'em'; File = 'veeam-em-autoinstall.json'; Body = "{`n  `"install_mode`": `"install`"`n}`n" }
+        ) {
+            $p = if ($Product -eq 'via') { New-ProfileObj } else { New-VsaProfileObj $Product }
+            $files = InModuleScope Appliance.Seed -Parameters @{ P = $p; H = $script:Host1; Sec = $script:Sec; A = (Get-TestHash 'a'); S = (Get-TestHash 'b') } {
+                New-KsSeedFiles -KsProfile $P -HostEntry $H -AdminHash $A -SoHash $S -Secrets $Sec -Stamp 'STAMP'
+            }
+            @($files.Keys | Sort-Object) | Should -Be @(@('meta-data', 'network-config', 'user-data', $File) | Sort-Object)
+            $files[$File] | Should -BeExactly $Body
         }
         It 'adds ntp strict false only when runSync is off' {
             $off = InModuleScope Appliance.Seed -Parameters @{ P = (New-ProfileObj); A = (Get-TestHash 'x'); S = (Get-TestHash 'y'); Sec = $script:Sec } { New-KsAnswerFile -KsProfile $P -AdminHash $A -SoHash $S -Secrets $Sec }
@@ -642,6 +680,20 @@ Describe 'seed generation' {
             $report.Contains($sec.veeamso.recoveryToken) | Should -BeFalse
             $report | Should -Not -Match '\$6\$'
         }
+        It 'writes a <Product> run with its own autoinstall file and report' -TestCases @(
+            @{ Product = 'vbr'; File = 'veeam-vbr-autoinstall.json'; Says = '*VSA, Backup & Replication server*Veeam Software Appliance ISO*' }
+            @{ Product = 'em'; File = 'veeam-em-autoinstall.json'; Says = '*VSA, Enterprise Manager*Veeam Software Appliance ISO*' }
+        ) {
+            $in = Write-TestInputs "run-$Product" @{ product = $Product }
+            $j = Get-Content $in.Profile -Raw | ConvertFrom-Json
+            $j.PSObject.Properties.Remove('role'); $j.PSObject.Properties.Remove('singleDisk')
+            [System.IO.File]::WriteAllText($in.Profile, ($j | ConvertTo-Json -Depth 5))
+            $r = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
+            @(Get-ChildItem (Join-Path $r.RunFolder 'seeds/repo-01') | ForEach-Object Name | Sort-Object) | Should -Be @(@('meta-data', 'network-config', 'user-data', $File) | Sort-Object)
+            [System.IO.File]::ReadAllText((Join-Path $r.RunFolder 'seeds/repo-01/user-data')) | Should -Not -Match 'applianceRole'
+            [System.IO.File]::ReadAllText($r.Report) | Should -BeLike $Says
+            $null = InModuleScope Appliance.Seed -Parameters @{ D = (Join-Path $r.RunFolder 'seeds/repo-01') } { Test-KsSeedFolder $D }
+        }
         It 'reuses the MFA keys and recovery token from an earlier run' {
             $in = Write-TestInputs 'reuse'
             $first = New-ApplianceSeeds -ProfilePath $in.Profile -ManifestPath $in.Manifest -OutputPath $in.Out -VeeamAdminPassword $script:AdminSs -VeeamSoPassword $script:SoSs -NoIso
@@ -721,6 +773,13 @@ Describe 'seed builder support' {
             $p.Ntp.Servers | Should -Be @('ntp1.lab.example', '10.0.0.9'); $p.Ntp.RunSync | Should -BeFalse
             $p.VeeamAdmin.IsTempPassword | Should -BeTrue; $p.VeeamSo.IsTempPassword | Should -BeTrue
             $p.Source | Should -Be '(entered in the seed builder)'
+        }
+        It 'builds a <Product> document without role, iscsi or singleDisk' -TestCases @(@{ Product = 'vbr' }, @{ Product = 'em' }) {
+            $d = New-TestDoc @{ Product = $Product; Role = 'veeam-lhr'; Iscsi = $true; SingleDisk = $true }
+            foreach ($k in 'role', 'iscsi', 'singleDisk') { $d.Contains($k) | Should -BeFalse -Because $k }
+            $p = ConvertTo-ApplianceProfile $d
+            $p.Product | Should -Be $Product
+            $p.SingleDisk | Should -BeFalse
         }
         It 'keeps a single DNS server as a list and splits several' {
             (New-TestDoc).network.dns | Should -BeOfType [string]
@@ -883,6 +942,8 @@ Describe 'repository examples' {
         @{ Profile = 'hardened-repo'; Hosts = 'site1-repos'; Existing = $null; Count = 3 }
         @{ Profile = 'proxy'; Hosts = 'site1-proxies'; Existing = 'existing-macs'; Count = 3 }
         @{ Profile = 'storage-proxy'; Hosts = 'site2-storage-proxies'; Existing = $null; Count = 2 }
+        @{ Profile = 'backup-server'; Hosts = 'site1-backup-server'; Existing = $null; Count = 1 }
+        @{ Profile = 'enterprise-manager'; Hosts = 'hq-enterprise-manager'; Existing = $null; Count = 1 }
     ) {
         $p = Import-ApplianceProfile (Join-Path $script:Ex "profiles/$Profile.profile.json")
         $ex = if ($Existing) { @(Import-ApplianceExistingMacs (Join-Path $script:Ex "host-lists/$Existing.csv")) } else { @() }

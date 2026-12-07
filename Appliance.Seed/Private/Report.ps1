@@ -100,7 +100,9 @@ function Format-KsRunReport {
     $L.Add("Built:     $($Run.BuiltUtc) (UTC)   module $($Run.ModuleVersion)")
     $L.Add("Profile:   $($p.Name)  ($($p.Source))")
     $L.Add("Manifest:  $($Run.ManifestSource)")
-    $L.Add("Appliance: VIA, role $($p.Role)$(if ($p.Iscsi) { ' + iSCSI' } else { '' }), $(if ($p.SingleDisk) { 'single disk' } else { 'separate OS/data disks' }), install_mode install")
+    $prod = $script:KsProducts[$p.Product]
+    $what = if ($p.Product -eq 'via') { "VIA, role $($p.Role)$(if ($p.Iscsi) { ' + iSCSI' } else { '' })" } else { $prod.Short }
+    $L.Add("Appliance: $what, $(if ($p.SingleDisk) { 'single disk' } else { 'separate OS/data disks' }), install_mode install ($($prod.Autoinstall))")
     $L.Add("Hosts:     $(@($Run.Hosts).Count)")
     $L.Add("")
     $L.Add("Accounts")
@@ -156,7 +158,7 @@ function Format-KsRunReport {
     } else {
         $L.Add("  $n. Check the MAC above matches the VM's network adapter (a wrong MAC = no IP)."); $n++
     }
-    $L.Add("  $n. Attach the stock Veeam ISO to CD drive 1 (boot from it) and the host's seed ISO to CD drive 2."); $n++
+    $L.Add("  $n. Attach the stock $($prod.Iso) ISO to CD drive 1 (boot from it) and the host's seed ISO to CD drive 2."); $n++
     $L.Add("  $n. Power on. The install runs unattended (no boot menu) and configures the appliance."); $n++
     $L.Add("  $n. After first boot completes: detach the seed ISO and DELETE it from the datastore.")
     $L.Add("")

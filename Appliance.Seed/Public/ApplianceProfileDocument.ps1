@@ -4,12 +4,14 @@ function New-ApplianceProfileDocument {
         Builds a fleet profile document (the JSON shape Import-ApplianceProfile reads) from settings.
     .DESCRIPTION
         Does not validate; pass the result to ConvertTo-ApplianceProfile or Export-ApplianceProfile.
+        -Product via (default) needs -Role; vbr and em ignore -Role, -Iscsi and -SingleDisk.
         -Dns and -NtpServers accept several values per string, separated by commas, semicolons or spaces.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$Name,
-        [Parameter(Mandatory = $true)][ValidateSet('vbproxy', 'veeam-lhr')][string]$Role,
+        [ValidateSet('via', 'vbr', 'em')][string]$Product = 'via',
+        [ValidateSet('vbproxy', 'veeam-lhr')][string]$Role = 'vbproxy',
         [bool]$Iscsi = $false,
         [bool]$SingleDisk = $false,
         [Parameter(Mandatory = $true)][int]$PrefixLength,
@@ -31,10 +33,10 @@ function New-ApplianceProfileDocument {
     $net['dns'] = [string[]]@(& $split $Dns)
     if (-not [string]::IsNullOrWhiteSpace($DnsSuffix)) { $net['dnsSuffix'] = $DnsSuffix.Trim() }
 
-    $doc = [ordered]@{
-        schemaVersion = 1; name = $Name.Trim(); product = 'via'; role = $Role
-        iscsi = $Iscsi; singleDisk = $SingleDisk; network = $net; mac = [ordered]@{ source = $MacSource }
-    }
+    $doc = [ordered]@{ schemaVersion = 1; name = $Name.Trim(); product = $Product }
+    if ($Product -eq 'via') { $doc['role'] = $Role; $doc['iscsi'] = $Iscsi; $doc['singleDisk'] = $SingleDisk }
+    $doc['network'] = $net
+    $doc['mac'] = [ordered]@{ source = $MacSource }
     $ntp = [string[]]@(& $split $NtpServers)
     if ($ntp.Count -gt 0) { $doc['ntp'] = [ordered]@{ servers = $ntp; runSync = $NtpRunSync } }
     $doc['veeamadmin'] = [ordered]@{ isMfaEnabled = $VeeamAdminMfa; isTempPassword = $VeeamAdminTemp }

@@ -4,16 +4,18 @@
 > or supported by Veeam Software, and provided **as-is, without warranty or support**. See
 > [DISCLAIMER.md](DISCLAIMER.md) and [LICENSE](LICENSE).
 
-Deploy Veeam Infrastructure Appliances **unattended, at scale, from the stock Veeam ISO**.
+Deploy Veeam appliances **unattended, at scale, from the stock Veeam ISO**: Veeam
+Infrastructure Appliance (VIA) proxies and hardened repositories, and Veeam Software Appliance
+(VSA) backup servers and Enterprise Manager servers.
 
 The Seed Builder makes one small **seed ISO** per appliance. Boot each VM from the unmodified
-Veeam Infrastructure Appliance (VIA) ISO with its seed ISO in a second CD drive, and the
-appliance installs and configures itself with no prompts and no boot menu:
+VIA or VSA ISO with its seed ISO in a second CD drive, and the appliance installs and configures
+itself with no prompts and no boot menu:
 
 | Set from the seed | Details |
 |---|---|
-| Role | Proxy, Proxy with iSCSI (storage proxy), or Hardened Repository |
-| Disk layout | Separate OS and data disks, or a single disk |
+| Appliance | VIA: Proxy, Proxy with iSCSI (storage proxy), or Hardened Repository. VSA: Backup & Replication server, or Enterprise Manager |
+| Disk layout | Separate OS and data disks, or a single disk (VIA only) |
 | Identity | Hostname, static IPv4 address, prefix, gateway, DNS servers |
 | Time | NTP servers, with or without a sync at first boot |
 | `veeamadmin` | Password (permanent or temporary), MFA on or off |
@@ -26,8 +28,8 @@ password.
 Everything runs locally on one Windows machine. The tool never connects to vCenter, ESXi or
 the appliances.
 
-**Requires Veeam Infrastructure Appliance 13.2 or later.** Earlier versions do not read
-cloud-init seeds.
+**Requires Veeam 13.2 or later** (VIA or VSA ISO). Earlier versions do not read cloud-init
+seeds.
 
 ## Contents
 
@@ -52,9 +54,11 @@ cloud-init seeds.
 
 **To deploy:**
 - VMware vSphere/ESXi.
-- The stock **Veeam Infrastructure Appliance 13.2+** ISO from Veeam.
+- The stock Veeam **13.2+** ISO for the appliance: the **Veeam Infrastructure Appliance** ISO
+  for proxies and hardened repositories, the **Veeam Software Appliance** ISO for backup servers
+  and Enterprise Manager.
 - One free static IPv4 address per appliance, and a DNS A record for each.
-- VMs sized per Veeam's VIA system requirements, with one network adapter each.
+- VMs sized per Veeam's system requirements for that appliance, with one network adapter each.
 
 ## Download and verify
 
@@ -93,7 +97,8 @@ The kit contains:
 1. Double-click **`Launch-SeedBuilder.cmd`**.
 2. **Profile name:** a short name for this batch, for example `site1-proxies`. It names the run
    folder.
-3. **Appliance:** pick the role and disk layout.
+3. **Appliance:** pick the appliance and, for a VIA, the disk layout. One run builds one kind
+   of appliance; make a separate run for each kind.
 4. **Network:** prefix length, default gateway, DNS servers and DNS suffix, shared by every
    appliance in the batch. Choose how MAC addresses are set (see
    [MAC addresses](#mac-addresses)).
@@ -121,8 +126,9 @@ For each appliance:
    - *Recommended MAC* mode: set the network adapter's MAC to **Manual** with the MAC to set.
      The report includes a PowerCLI line per VM if you prefer to script it in your own session.
    - *MAC column* mode: nothing to change; check the MAC in the report is the VM's.
-3. **Attach two CD drives:** the stock VIA ISO on CD drive 1 (boot from it) and the appliance's
-   `<host>-seed.iso` on CD drive 2.
+3. **Attach two CD drives:** the stock ISO on CD drive 1 (boot from it) and the appliance's
+   `<host>-seed.iso` on CD drive 2. Use the VIA ISO for proxies and hardened repositories, the
+   VSA ISO for backup servers and Enterprise Manager; the report names the right one.
 4. **Power on.** The installer skips its boot menu and runs unattended; first boot then
    applies the settings. The console info screen shows the role, hostname and IP when done.
 5. **Sign in** to check the accounts (see [Accounts](#accounts)). `veeamso` signs in through
@@ -138,8 +144,8 @@ will build matching seeds again; see [Security](#security)).
 
 | Setting | Values |
 |---|---|
-| Role | **Proxy**; **Proxy with iSCSI** (storage proxy, prepared for direct storage access); **Hardened Repository** |
-| Disks | **Separate OS and data disks**, or **Single disk** (one disk holds everything) |
+| Appliance | VIA: **Proxy**; **Proxy with iSCSI** (storage proxy, prepared for direct storage access); **Hardened Repository**. VSA: **Backup & Replication server**; **Enterprise Manager** |
+| Disks | **Separate OS and data disks**, or **Single disk** (one disk holds everything). VSA appliances always use separate disks. |
 
 ### Network
 
@@ -229,8 +235,10 @@ Each build creates a new folder, readable only by your account, under
   hosts.csv             every appliance with its IP, MAC and seed ISO
   dns-records.csv       the DNS A records to create
   New-DnsRecords.ps1    creates them on a Windows DNS server (dry run unless -Apply)
-  seeds\<host>\         the seed files: user-data, meta-data, network-config,
-                        veeam-proxy-autoinstall.json
+  seeds\<host>\         the seed files: user-data, meta-data, network-config, and the
+                        install file for the appliance: veeam-proxy-autoinstall.json (VIA),
+                        veeam-vbr-autoinstall.json (backup server) or
+                        veeam-em-autoinstall.json (Enterprise Manager)
   iso\<host>-seed.iso   the seed ISO to attach (volume label cidata)
 ```
 
@@ -301,6 +309,10 @@ New-ApplianceSeeds -ProfilePath .\site1-proxies.json -ManifestPath .\batch2.csv 
 ## Scope of this version
 
 - Veeam Infrastructure Appliance 13.2 or later: Proxy, Proxy with iSCSI, Hardened Repository.
+- Veeam Software Appliance 13.2 or later: Backup & Replication server, Enterprise Manager,
+  installed from the ISO. The seed sets the same things as for a VIA (hostname, network, NTP,
+  accounts). Domain join, high availability and the license are set up afterwards in the
+  appliance as usual.
 - Tested on VMware vSphere/ESXi.
 - One network adapter per appliance, static IPv4.
 - Seeds are built on Windows.

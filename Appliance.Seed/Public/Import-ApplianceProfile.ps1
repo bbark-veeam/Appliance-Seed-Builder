@@ -26,14 +26,20 @@ function ConvertTo-KsProfile {
     if ($name -notmatch '^[A-Za-z0-9._-]{1,40}$') { $e.Add("profile.name: letters, digits, '.', '_' and '-' only (max 40)") }
 
     $product = [string](Get-KsProp $Raw 'product')
-    if ($product -eq 'vbr' -or $product -eq 'em') { $e.Add("profile.product: '$product' is not supported in this version, which generates VIA seeds") }
-    elseif ($product -ne 'via') { $e.Add("profile.product: must be 'via'") }
+    if ($script:KsProducts.Keys -notcontains $product) { $e.Add("profile.product: must be 'via', 'vbr' or 'em'") }
 
-    $role = [string](Get-KsProp $Raw 'role')
-    if (@('vbproxy', 'veeam-lhr') -notcontains $role) { $e.Add("profile.role: must be 'vbproxy' or 'veeam-lhr'") }
-    $iscsi = Get-KsBool $Raw 'iscsi' $false 'profile' $e
-    if ($iscsi -and $role -ne 'vbproxy') { $e.Add("profile.iscsi: only valid with role 'vbproxy'") }
-    $singleDisk = Get-KsBool $Raw 'singleDisk' $false 'profile' $e
+    $role = ''; $iscsi = $false; $singleDisk = $false
+    if ($product -eq 'via') {
+        $role = [string](Get-KsProp $Raw 'role')
+        if (@('vbproxy', 'veeam-lhr') -notcontains $role) { $e.Add("profile.role: must be 'vbproxy' or 'veeam-lhr'") }
+        $iscsi = Get-KsBool $Raw 'iscsi' $false 'profile' $e
+        if ($iscsi -and $role -ne 'vbproxy') { $e.Add("profile.iscsi: only valid with role 'vbproxy'") }
+        $singleDisk = Get-KsBool $Raw 'singleDisk' $false 'profile' $e
+    } elseif ($product) {
+        foreach ($k in 'role', 'iscsi', 'singleDisk') {
+            if ($null -ne $Raw.PSObject.Properties[$k]) { $e.Add("profile.${k}: only valid with product 'via' (Veeam Infrastructure Appliance)") }
+        }
+    }
 
     $net = Get-KsProp $Raw 'network'
     $netOut = $null

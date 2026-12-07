@@ -1,0 +1,2 @@
+vm_name,hostname,ip,gateway,dns,mac
+site1-vbr-01,vbr-01,10.10.20.30,,,

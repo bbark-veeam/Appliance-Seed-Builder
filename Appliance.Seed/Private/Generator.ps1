@@ -1,4 +1,9 @@
 $script:KsAnswerPath = '/opt/veeam/hostmanager/veeamhostmanager-init.cfg'
+$script:KsProducts = [ordered]@{
+    via = [pscustomobject]@{ Autoinstall = 'veeam-proxy-autoinstall.json'; Iso = 'Veeam Infrastructure Appliance'; Short = 'VIA' }
+    vbr = [pscustomobject]@{ Autoinstall = 'veeam-vbr-autoinstall.json'; Iso = 'Veeam Software Appliance'; Short = 'VSA, Backup & Replication server' }
+    em  = [pscustomobject]@{ Autoinstall = 'veeam-em-autoinstall.json'; Iso = 'Veeam Software Appliance'; Short = 'VSA, Enterprise Manager' }
+}
 $script:KsCryptPattern = '^\$6\$(rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$'
 
 function Get-KsSecretNeeds {
@@ -82,7 +87,7 @@ function ConvertTo-KsSecretsJson {
 }
 
 function New-KsAnswerFile {
-    <# The 13.2 JSON answer file (veeamhostmanager-init.cfg) for one VIA. Passwords must already be $6$ hashes. #>
+    <# The 13.2 JSON answer file (veeamhostmanager-init.cfg) for one appliance. Passwords must already be $6$ hashes. #>
     param(
         [Parameter(Mandatory = $true)]$KsProfile,
         [Parameter(Mandatory = $true)][string]$AdminHash,
@@ -91,7 +96,7 @@ function New-KsAnswerFile {
     )
     if ($AdminHash -cnotmatch $script:KsCryptPattern) { throw 'veeamadmin password is not a sha512-crypt hash' }
     $cfg = [ordered]@{}
-    $cfg['applianceRole'] = [ordered]@{ role = $KsProfile.Role; iSCSI = [bool]$KsProfile.Iscsi }
+    if ($KsProfile.Product -eq 'via') { $cfg['applianceRole'] = [ordered]@{ role = $KsProfile.Role; iSCSI = [bool]$KsProfile.Iscsi } }
     if ($KsProfile.Ntp) {
         $ntp = [ordered]@{ servers = [string[]]$KsProfile.Ntp.Servers; runSync = [bool]$KsProfile.Ntp.RunSync }
         if (-not $KsProfile.Ntp.RunSync) { $ntp['strict'] = $false }
@@ -174,7 +179,9 @@ function ConvertTo-KsNetworkConfig {
 
 function ConvertTo-KsAutoinstall {
     param([Parameter(Mandatory = $true)]$KsProfile)
-    return (ConvertTo-KsJson ([ordered]@{ install_mode = 'install'; is_singledisk = [bool]$KsProfile.SingleDisk })) + "`n"
+    $doc = [ordered]@{ install_mode = 'install' }
+    if ($KsProfile.Product -eq 'via') { $doc['is_singledisk'] = [bool]$KsProfile.SingleDisk }
+    return (ConvertTo-KsJson $doc) + "`n"
 }
 
 function Write-KsTextFile {
@@ -200,6 +207,6 @@ function New-KsSeedFiles {
     $files['user-data'] = ConvertTo-KsUserData $answer
     $files['meta-data'] = ConvertTo-KsMetaData -Hostname $HostEntry.Hostname -Stamp $Stamp
     $files['network-config'] = ConvertTo-KsNetworkConfig $HostEntry
-    $files['veeam-proxy-autoinstall.json'] = ConvertTo-KsAutoinstall $KsProfile
+    $files[$script:KsProducts[$KsProfile.Product].Autoinstall] = ConvertTo-KsAutoinstall $KsProfile
     return $files
 }

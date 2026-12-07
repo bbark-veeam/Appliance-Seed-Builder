@@ -1,0 +1,2 @@
+vm_name,hostname,ip,gateway,dns,mac
+hq-em-01,em-01,10.10.10.40,,,

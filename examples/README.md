@@ -25,6 +25,10 @@ throwaway. All names, IP addresses and MACs are made up.
 | `proxy.profile.json` | Proxy | single | recommended from each IP | temporary, MFA on | temporary |
 | `storage-proxy.profile.json` | Proxy with iSCSI | separate | MAC column | permanent, MFA on | disabled |
 | `hardened-repo.profile.json` | Hardened Repository | separate | recommended from each IP | permanent, MFA on | permanent |
+| `backup-server.profile.json` | Backup & Replication server (VSA) | separate (always) | recommended from each IP | permanent, MFA on | permanent |
+| `enterprise-manager.profile.json` | Enterprise Manager (VSA) | separate (always) | recommended from each IP | temporary, MFA on | temporary |
+
+VSA profiles (`"product": "vbr"` or `"em"`) have no `role`, `iscsi` or `singleDisk`.
 
 ### Host lists
 
@@ -33,6 +37,8 @@ throwaway. All names, IP addresses and MACs are made up.
 | `site1-repos.csv` | `hardened-repo.profile.json` | the minimum: VM name, hostname, IP (one with an explicit `/24`) |
 | `site1-proxies.csv` | `proxy.profile.json` | a row with its own gateway, DNS server and a MAC override |
 | `site2-storage-proxies.csv` | `storage-proxy.profile.json` | MAC-column mode: every row carries the VM's MAC from the hypervisor |
+| `site1-backup-server.csv` | `backup-server.profile.json` | a single backup server |
+| `hq-enterprise-manager.csv` | `enterprise-manager.profile.json` | a single Enterprise Manager server |
 | `existing-macs.csv` | **MACs already in use** | a PowerCLI export (`Parent`, `Name`, `MacAddress`) checked for duplicates |
 
 ### The run folder
@@ -45,6 +51,7 @@ throwaway. All names, IP addresses and MACs are made up.
   dns-records.csv       the A records to create
   New-DnsRecords.ps1    creates them (dry run unless -Apply)
   seeds\<host>\         user-data, meta-data, network-config, veeam-proxy-autoinstall.json
+                        (a VSA run has veeam-vbr- or veeam-em-autoinstall.json instead)
   iso\<host>-seed.iso   the seed folder as an ISO (volume label cidata)
 ```
 

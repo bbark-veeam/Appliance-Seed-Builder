@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "name": "site1-backup-server",
+  "product": "vbr",
+  "network": {
+    "prefixLength": 24,
+    "gateway": "10.10.20.1",
+    "dns": ["10.10.20.10", "10.10.20.11"],
+    "dnsSuffix": "corp.example.com"
+  },
+  "mac": {"source": "assign"},
+  "ntp": {"servers": ["10.10.20.10"], "runSync": true},
+  "veeamadmin": {"isMfaEnabled": true, "isTempPassword": false},
+  "veeamso": {"isEnabled": true, "isTempPassword": false}
+}

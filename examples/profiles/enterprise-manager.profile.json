@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "name": "hq-enterprise-manager",
+  "product": "em",
+  "network": {
+    "prefixLength": 24,
+    "gateway": "10.10.10.1",
+    "dns": ["10.10.10.10"],
+    "dnsSuffix": "corp.example.com"
+  },
+  "mac": {"source": "assign"},
+  "ntp": {"servers": ["10.10.10.10"], "runSync": true},
+  "veeamadmin": {"isMfaEnabled": true, "isTempPassword": true},
+  "veeamso": {"isEnabled": true, "isTempPassword": true}
+}

@@ -71,7 +71,7 @@ $tip = New-Object System.Windows.Forms.ToolTip
 $tip.AutoPopDelay = 20000
 
 $W = 1000
-New-Lbl $form 16 6 960 'Community tool - NOT an official Veeam product. Builds a seed ISO per appliance for Veeam 13.2+ (stock Veeam Infrastructure Appliance ISO).' $gray | Out-Null
+New-Lbl $form 16 6 960 'Community tool - NOT an official Veeam product. Builds a seed ISO per appliance for Veeam 13.2+ (stock VIA or VSA ISO).' $gray | Out-Null
 
 # Profile row
 New-Lbl $form 16 32 90 'Profile name:' | Out-Null
@@ -88,10 +88,11 @@ function Set-ProfileLabel { param([string]$Verb, [string]$Path)
 
 # ---- left column: appliance + network ----
 $grpApp = New-Ctl GroupBox $form 16 62 476 88 'Appliance'
-New-Lbl $grpApp 12 22 90 'Role:' | Out-Null
+New-Lbl $grpApp 12 22 90 'Appliance:' | Out-Null
 $cboRole = New-Ctl ComboBox $grpApp 110 22 350 22
 $cboRole.DropDownStyle = 'DropDownList'
-[void]$cboRole.Items.AddRange(@('Proxy', 'Proxy with iSCSI (storage proxy)', 'Hardened Repository'))
+[void]$cboRole.Items.AddRange(@('Proxy (VIA)', 'Proxy with iSCSI (VIA, storage proxy)', 'Hardened Repository (VIA)', 'Backup & Replication server (VSA)', 'Enterprise Manager (VSA)'))
+$tip.SetToolTip($cboRole, 'VIA roles boot the stock Veeam Infrastructure Appliance ISO; VSA roles boot the stock Veeam Software Appliance ISO.')
 $cboRole.SelectedIndex = 0
 New-Lbl $grpApp 12 54 90 'Disks:' | Out-Null
 $cboDisk = New-Ctl ComboBox $grpApp 110 54 350 22
@@ -230,9 +231,10 @@ Set-FormFit
 
 # ---- settings <-> profile -----------------------------------------------------
 function Get-ProfileDocument {
-    $role = if ($cboRole.SelectedIndex -eq 2) { 'veeam-lhr' } else { 'vbproxy' }
+    $i = $cboRole.SelectedIndex
     $a = @{
-        Name = $txtName.Text; Role = $role; Iscsi = ($cboRole.SelectedIndex -eq 1); SingleDisk = ($cboDisk.SelectedIndex -eq 1)
+        Name = $txtName.Text; Product = @('via', 'via', 'via', 'vbr', 'em')[$i]; Role = $(if ($i -eq 2) { 'veeam-lhr' } else { 'vbproxy' })
+        Iscsi = ($i -eq 1); SingleDisk = ($i -le 2 -and $cboDisk.SelectedIndex -eq 1)
         PrefixLength = [int]$numPrefix.Value; Gateway = $txtGw.Text; Dns = @($txtDns.Text); DnsSuffix = $txtSuffix.Text
         MacSource = $(if ($rbAssign.Checked) { 'assign' } else { 'manifest' })
         NtpServers = @($txtNtp.Text); NtpRunSync = $chkSync.Checked
@@ -245,7 +247,7 @@ function Get-ProfileDocument {
 function Set-FormFromProfile {
     param($P)
     $txtName.Text = $P.Name
-    $cboRole.SelectedIndex = $(if ($P.Role -eq 'veeam-lhr') { 2 } elseif ($P.Iscsi) { 1 } else { 0 })
+    $cboRole.SelectedIndex = $(if ($P.Product -eq 'vbr') { 3 } elseif ($P.Product -eq 'em') { 4 } elseif ($P.Role -eq 'veeam-lhr') { 2 } elseif ($P.Iscsi) { 1 } else { 0 })
     $cboDisk.SelectedIndex = $(if ($P.SingleDisk) { 1 } else { 0 })
     $numPrefix.Value = [Math]::Min(30, [Math]::Max(8, [int]$P.Network.PrefixLength))
     $txtGw.Text = [string]$P.Network.Gateway
@@ -330,6 +332,10 @@ function Invoke-GridPaste {
 # ---- rules + live checks ----------------------------------------------------------
 function Update-Rules {
     $isHr = ($cboRole.SelectedIndex -eq 2)
+    if ($cboRole.SelectedIndex -ge 3) {
+        $cboDisk.SelectedIndex = 0; $cboDisk.Enabled = $false
+        $tip.SetToolTip($cboDisk, 'The Veeam Software Appliance always uses separate OS and data disks.')
+    } else { $cboDisk.Enabled = $true; $tip.SetToolTip($cboDisk, '') }
     if ($isHr -and -not $chkSo.Checked) {
         $chkAdminMfa.Checked = $true; $chkAdminMfa.Enabled = $false
         $tip.SetToolTip($chkAdminMfa, 'A Hardened Repository without a Security Officer requires veeamadmin MFA.')
@@ -689,6 +695,16 @@ if ($SelfTest) {
     $doc = Get-ProfileDocument
     $p = ConvertTo-ApplianceProfile $doc
     if ($p.Role -ne 'veeam-lhr' -or $p.VeeamSo.IsEnabled -or -not $p.VeeamAdmin.IsMfaEnabled) { $fail.Add('profile from the form is wrong') }
+    $cboDisk.SelectedIndex = 1; $cboRole.SelectedIndex = 3
+    if ($cboDisk.Enabled -or $cboDisk.SelectedIndex -ne 0) { $fail.Add('a VSA role did not lock separate disks') }
+    $p = ConvertTo-ApplianceProfile (Get-ProfileDocument)
+    if ($p.Product -ne 'vbr' -or $p.SingleDisk -or $p.Role) { $fail.Add('VBR profile from the form is wrong') }
+    $cboRole.SelectedIndex = 4
+    if ((ConvertTo-ApplianceProfile (Get-ProfileDocument)).Product -ne 'em') { $fail.Add('EM profile from the form is wrong') }
+    Set-FormFromProfile $p
+    if ($cboRole.SelectedIndex -ne 3) { $fail.Add('loading a VBR profile did not select Backup & Replication server') }
+    $cboRole.SelectedIndex = 0
+    if (-not $cboDisk.Enabled) { $fail.Add('Disks stayed locked after switching back to a VIA role') }
     $rows = Get-GridRows
     if (@($rows).Count -ne 2 -or $rows[1].vm_name -ne 'vm-b') { $fail.Add('grid rows read back wrong') }
     $grid.Rows.Clear()

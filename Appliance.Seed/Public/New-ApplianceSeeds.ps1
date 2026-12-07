@@ -1,11 +1,11 @@
 function New-ApplianceSeeds {
     <#
     .SYNOPSIS
-        Builds one cloud-init seed per appliance (Veeam 13.2 VIA, stock ISO) from a fleet profile and a manifest.
+        Builds one cloud-init seed per appliance (Veeam 13.2+ VIA or VSA, stock ISO) from a fleet profile and a manifest.
     .DESCRIPTION
         Validates the profile, the manifest and the passwords before writing anything. Then creates a
         new run folder (current user only) under -OutputPath, default Documents\Veeam Appliance Seed Builder\Seeds:
-            seeds\<hostname>\   user-data, meta-data, network-config, veeam-proxy-autoinstall.json
+            seeds\<hostname>\   user-data, meta-data, network-config, veeam-<proxy|vbr|em>-autoinstall.json
             iso\<hostname>-seed.iso
             secrets.json        shared MFA keys + recovery token (only when the profile needs them)
             run-report.txt, hosts.csv, dns-records.csv, New-DnsRecords.ps1
@@ -167,7 +167,7 @@ function Resolve-KsProfileInput {
     if ($InputObject -is [System.Collections.IDictionary] -or $null -ne $InputObject.PSObject.Properties['schemaVersion']) {
         return (ConvertTo-ApplianceProfile -Document $InputObject)
     }
-    foreach ($n in 'Name', 'Role', 'Network', 'VeeamAdmin', 'VeeamSo') {
+    foreach ($n in 'Name', 'Product', 'Role', 'Network', 'VeeamAdmin', 'VeeamSo') {
         if ($null -eq $InputObject.PSObject.Properties[$n]) { throw "Not a profile: missing '$n'. Pass Import-ApplianceProfile or New-ApplianceProfileDocument output." }
     }
     return $InputObject

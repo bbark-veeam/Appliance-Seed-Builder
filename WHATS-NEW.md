@@ -3,11 +3,12 @@
 Current version: see `VERSION`. Newest changes first.
 
 ## First release (v1.0.0)
-- **Unattended deployment of Veeam Infrastructure Appliance 13.2+ from the stock ISO.** The
-  Seed Builder makes one seed ISO per appliance; boot the stock VIA ISO with the seed in a
-  second CD drive and the appliance installs and configures itself.
-- **Roles:** Proxy, Proxy with iSCSI (storage proxy), Hardened Repository; separate OS and data
-  disks or a single disk.
+- **Unattended deployment of Veeam 13.2+ appliances from the stock ISO.** The Seed Builder
+  makes one seed ISO per appliance; boot the stock VIA or VSA ISO with the seed in a second CD
+  drive and the appliance installs and configures itself.
+- **Appliances:** Veeam Infrastructure Appliance Proxy, Proxy with iSCSI (storage proxy) and
+  Hardened Repository, with separate OS and data disks or a single disk; Veeam Software
+  Appliance Backup & Replication server and Enterprise Manager.
 - **Per-appliance identity:** hostname, static IPv4 address, gateway and DNS servers, matched to
   the VM by MAC address. A recommended MAC is worked out from each IP (in the range ESXi accepts
   as a manual MAC), or you supply each VM's MAC. Duplicates are refused, also against a list of
