@@ -90,7 +90,7 @@ The kit contains:
 | `SeedBuilder.ps1` | The Seed Builder window. |
 | `Appliance.Seed\` | The PowerShell module that validates and builds everything. |
 | `README.md`, `WHATS-NEW.md`, `LICENSE`, `DISCLAIMER.md` | This guide, the release notes, the MIT license and the disclaimer. |
-| `VERSION`, `CREDITS.md`, `TESTER-GUIDE.md` | Version, thanks, and the guide for pre-release testers. |
+| `VERSION`, `CREDITS.md` | Version and thanks. |
 
 ## Quick start
 
@@ -108,7 +108,8 @@ The kit contains:
 7. **Appliances:** one row per VM. Type the rows, **Import CSV**, or paste from Excel.
 8. **Validate.** Rows with a problem show **fix**; hover over the cell for the reason. Good
    rows show the **MAC to set** on that VM.
-9. **Build seed ISOs.** When it finishes, **Open run folder** shows one `<host>-seed.iso` per
+9. **Build seed ISOs.** Check the appliance named in the confirmation: the seed decides what each
+   VM installs. When it finishes, **Open run folder** shows one `<host>-seed.iso` per
    appliance and **Open report** opens `run-report.txt` with the next steps.
 
 **Save profile** stores the settings (never the passwords) so you can reload them for the next

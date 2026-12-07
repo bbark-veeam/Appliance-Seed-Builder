@@ -461,6 +461,12 @@ $BuildScript = {
     New-ApplianceSeeds @p
 }
 
+function Get-BuildConfirmText {
+    param([int]$Count)
+    $iso = $(if ($cboRole.SelectedIndex -ge 3) { 'Veeam Software Appliance' } else { 'Veeam Infrastructure Appliance' })
+    return "Build $Count seed ISO(s) for:`r`n`r`n    $($cboRole.SelectedItem)`r`n`r`nThe seed decides what each appliance installs. Boot them from the stock $iso ISO."
+}
+
 $btnBuild.Add_Click({
     $txtLog.Clear()
     if (-not (Update-PasswordChecks)) { Set-Status 'Finish the passwords first.' $red; return }
@@ -471,6 +477,10 @@ $btnBuild.Add_Click({
         return
     }
     foreach ($w in $v.Result.Warnings) { Add-Log "Warning: $w" }
+    if ([System.Windows.Forms.MessageBox]::Show($form, (Get-BuildConfirmText @($v.Result.Hosts).Count), 'Build seed ISOs', 'OKCancel', 'Question') -ne 'OK') {
+        Set-Status 'Build cancelled.'
+        return
+    }
     $opts = @{ VeeamAdminPassword = (ConvertTo-Secure $txtAdminPw.Text); OutputPath = $txtOut.Text.Trim() }
     if ($chkSo.Checked) { $opts.VeeamSoPassword = (ConvertTo-Secure $txtSoPw.Text) }
     if ($v.Inputs.Existing) { $opts.ExistingMacsPath = $v.Inputs.Existing }
@@ -701,10 +711,14 @@ if ($SelfTest) {
     if ($p.Product -ne 'vbr' -or $p.SingleDisk -or $p.Role) { $fail.Add('VBR profile from the form is wrong') }
     $cboRole.SelectedIndex = 4
     if ((ConvertTo-ApplianceProfile (Get-ProfileDocument)).Product -ne 'em') { $fail.Add('EM profile from the form is wrong') }
+    $t = Get-BuildConfirmText 2
+    if ($t -notmatch 'Build 2 seed ISO\(s\)' -or $t -notmatch 'Enterprise Manager \(VSA\)' -or $t -notmatch 'stock Veeam Software Appliance ISO') { $fail.Add("EM build confirmation reads '$t'") }
     Set-FormFromProfile $p
     if ($cboRole.SelectedIndex -ne 3) { $fail.Add('loading a VBR profile did not select Backup & Replication server') }
     $cboRole.SelectedIndex = 0
     if (-not $cboDisk.Enabled) { $fail.Add('Disks stayed locked after switching back to a VIA role') }
+    $t = Get-BuildConfirmText 1
+    if ($t -notmatch 'Proxy \(VIA\)' -or $t -notmatch 'stock Veeam Infrastructure Appliance ISO') { $fail.Add("VIA build confirmation reads '$t'") }
     $rows = Get-GridRows
     if (@($rows).Count -ne 2 -or $rows[1].vm_name -ne 'vm-b') { $fail.Add('grid rows read back wrong') }
     $grid.Rows.Clear()

@@ -4,14 +4,14 @@
     Builds the distributable zip from committed files only, by an explicit allowlist, plus a
     SHA-256 checksum file. Output goes to builds\ (git-ignored).
 .EXAMPLE
-    ./package-kit.ps1 -Label tester-preview
+    ./package-kit.ps1 -Label lab4
 #>
 [CmdletBinding()]
 param([string]$Label)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
-$allow = @('Appliance.Seed', 'SeedBuilder.ps1', 'Launch-SeedBuilder.cmd', 'VERSION', 'TESTER-GUIDE.md', 'CREDITS.md', 'README.md', 'LICENSE', 'DISCLAIMER.md', 'WHATS-NEW.md')
+$allow = @('Appliance.Seed', 'SeedBuilder.ps1', 'Launch-SeedBuilder.cmd', 'VERSION', 'CREDITS.md', 'README.md', 'LICENSE', 'DISCLAIMER.md', 'WHATS-NEW.md')
 
 $dirty = @(git status --porcelain -- $allow)
 if ($dirty.Count) { throw "Uncommitted changes in kit files; commit first:`n$($dirty -join "`n")" }
